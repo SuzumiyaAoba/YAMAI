@@ -4,6 +4,7 @@ import unittest
 from collections import Counter
 from copy import deepcopy
 from decimal import Decimal, localcontext
+from unittest.mock import patch
 
 import validate_artifacts as v
 from game_contract import EventState, GameError, canonical_action, check_hora_payments, json_equal, legal_actions, next_kyoku
@@ -770,7 +771,13 @@ class GameContractTests(unittest.TestCase):
                                                    for s in range(4) if s != cause['actor']],
                            decision_group_deadline_ms=welcome['rules']['time_control']['grace_ms'] + 3000 + receiver.time_bank_ms,
                            decision_group_close='all_selected_or_deadline')
-            send('request', **req)
+            if inject_hora:
+                # Isolate ACK validation from the separately tested admission
+                # guard: these fixtures deliberately retain an illegal option.
+                with patch.object(receiver, '_check_ron_candidates', return_value=None):
+                    send('request', **req)
+            else:
+                send('request', **req)
             selected = next(i for i, a in enumerate(actions) if a['type'] == chosen
                             and (chosen not in {'dahai', 'reach'} or a.get('dahai', a)['tsumogiri']))
             ack = dict(identity, kind='ack', seq=receiver.applied + 1, request_id=rid,

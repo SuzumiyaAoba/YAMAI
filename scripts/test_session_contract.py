@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import validate_artifacts as v
+from game_contract import GameError
 from session_contract import Receiver, SessionError, check_token_trace, classify_player_input, negotiate, replay_plan
 from scoring_reference import basic_points, normal_payments, NORMAL_YAKU_HAN
 
@@ -489,6 +490,175 @@ class SessionInvariants(unittest.TestCase):
                         self.assertEqual(classify_player_input(message, context, validate),
                                          {'code': 'invalid_message', 'severity': 'fatal'})
 
+    def test_observer_actions_are_fatal_before_request_lookup_or_end_game(self):
+        trace = self.trace('wire_complete_game')
+        identity = {key: trace['welcome'][key] for key in ('yamai', 'session_id', 'game_id')}
+        validate = v._session_schema_validator(self.schemas, self.digest)
+        for mode in ('spectate', 'replay'):
+            for known in (False, True):
+                for ended in (False, True):
+                    with self.subTest(mode=mode, known=known, ended=ended):
+                        message = dict(identity, kind='action', request_id='r1', action_id='a1')
+                        context = dict(identity=identity, mode=mode, game_ended=ended,
+                                       known_request_ids=['r1'] if known else [])
+                        self.assertEqual(classify_player_input(message, context, validate),
+                                         {'code': 'invalid_message', 'severity': 'fatal'})
+
+    def furiten_reaction(self, *, own_discard='9m'):
+        """A real event prefix: pass, own draw/discard, then two other discards."""
+        trace = self.trace('pass_cannot_generate_own_hora')
+        trace['steps'] = trace['steps'][:5]
+        receiver = self.receiver(trace['welcome'])
+        for step in trace['steps']:
+            receiver.receive(self.raw(step['message']))
+        identity = {key: trace['welcome'][key] for key in ('yamai', 'session_id', 'game_id')}
+
+        def send(kind, **fields):
+            message = dict(identity, kind=kind, seq=receiver.applied + 1, **fields)
+            receiver.receive(self.raw(message))
+            trace['steps'].append({'op': 'receive', 'message': message})
+            return message
+
+        def reaction_request():
+            request = deepcopy(trace['steps'][4]['message'])
+            rid = 'reaction' + str(receiver.applied)
+            request.update(seq=receiver.applied + 1, request_id=rid, caused_by_seq=receiver.applied,
+                           decision_group_id='group' + rid,
+                           decision_group_members=[{'seat': seat, 'request_id': rid if seat == 1 else rid + str(seat)}
+                                                   for seat in range(4) if seat != receiver.game.last_cause['actor']],
+                           legal_actions=[{'action_id': 'h', 'action': {'type': 'hora', 'actor': 1}},
+                                          {'action_id': 'n', 'action': {'type': 'none', 'actor': 1}}])
+            return request
+
+        send('ack', request_id='r5', action_id='n', status='passed', elapsed_ms=1, time_bank_ms=15000)
+        self.assertTrue(receiver.game.round['self_state']['temporary_furiten'])
+        send('event', event={'type': 'tsumo', 'actor': 1, 'pai': own_discard})
+        self.assertFalse(receiver.game.round['self_state']['temporary_furiten'])
+        kyoku = receiver.game.round
+        position = dict(seat=1, hand=receiver.game._scoring_hand(1), cause=receiver.game.last_cause,
+                        scores=receiver.game.scores, bakaze=kyoku['bakaze'], oya=kyoku['oya'],
+                        kyotaku=kyoku['kyotaku'], wall_remaining=kyoku['wall_remaining'],
+                        kan_counts=kyoku['kan_counts'], first_turn=kyoku['first_turn_eligible'][1],
+                        reach_accepted=False, double_riichi=False, ippatsu=False, rinshan=False,
+                        last_tile=False, temporary_furiten=False, riichi_furiten=False,
+                        river=[], dora_markers=kyoku['dora_markers'], ura_dora_markers=[])
+        actions = v.legal_actions(position, receiver.welcome['rules'])
+        choices = [{'action_id': 'd' if a['type'] == 'dahai' and a['tsumogiri'] else 'a' + str(i),
+                    'action': a} for i, a in enumerate(actions)]
+        send('request', request_id='own', seat=1, caused_by_seq=receiver.applied, timeout_ms=3000,
+             time_bank_ms=15000, default_action_id='d',
+             legal_actions=choices)
+        send('ack', request_id='own', action_id='d', status='accepted', elapsed_ms=1, time_bank_ms=15000)
+        send('event', event={'type': 'dahai', 'actor': 1, 'pai': own_discard, 'tsumogiri': True})
+        send('event', event={'type': 'tsumo', 'actor': 2, 'pai': None})
+        send('event', event={'type': 'dahai', 'actor': 2, 'pai': '3m', 'tsumogiri': True})
+        if own_discard == '9m':
+            request = reaction_request()
+            receiver.receive(self.raw(request))
+            trace['steps'].append({'op': 'receive', 'message': request})
+            send('ack', request_id=request['request_id'], action_id='n', status='passed',
+                 elapsed_ms=1, time_bank_ms=15000)
+            send('event', event={'type': 'tsumo', 'actor': 3, 'pai': None})
+            send('event', event={'type': 'dahai', 'actor': 3, 'pai': '3m', 'tsumogiri': True})
+        return trace, receiver, reaction_request()
+
+    def test_known_furiten_forbids_a_new_ron_candidate(self):
+        for own_discard in ('9m', '3m', '6m'):
+            with self.subTest(own_discard=own_discard):
+                _, receiver, request = self.furiten_reaction(own_discard=own_discard)
+                self.assert_rejected_atomically(receiver, request)
+
+    def test_ron_result_checks_only_observable_furiten(self):
+        for own_discard in ('9m', '3m', '6m'):
+            _, receiver, _ = self.furiten_reaction(own_discard=own_discard)
+            target = receiver.game.last_cause['actor']
+            event = deepcopy(self.trace('pass_cannot_generate_own_hora')['steps'][-1]['message']['event'])
+            win = event['result']['wins'][0]
+            deltas = [0, 1000, 0, 0]
+            deltas[target] -= 1000
+            win.update(target=target, deltas=deltas)
+            event.update(deltas=deltas, scores=[25000 + d for d in deltas])
+            for self_seat in (1, None):
+                with self.subTest(own_discard=own_discard, self_seat=self_seat):
+                    state = deepcopy(receiver.game)
+                    state.self_seat = self_seat
+                    if self_seat == 1 or own_discard in ('3m', '6m'):
+                        with self.assertRaises(GameError):
+                            state.apply(event)
+                    else:
+                        state.apply(event)
+                        self.assertEqual(state.game_phase, 'between_kyoku')
+
+    def test_called_discard_and_red_five_use_the_entire_wait_set(self):
+        _, receiver, _ = self.furiten_reaction(own_discard='6m')
+        state = deepcopy(receiver.game)
+        state.self_seat = None
+        state.round['rivers'][1][-1]['called_by'] = 2
+        with self.assertRaises(GameError):
+            state.check_ron_furiten(1)
+        # Red/ordinary five are a single tile kind for discard furiten.
+        state.round['hands'][1]['tiles'] = ['3m', '4m', '4p', '5p', '6p', '7p', '8p', '9p', '2s', '3s', '4s', '5s', '5s']
+        state.round['rivers'][1] = [{'pai': '5mr', 'called_by': 2}]
+        with self.assertRaises(GameError):
+            state.check_ron_furiten(1)
+
+    def reaction_snapshot(self, receiver, request, selection=None):
+        kyoku = deepcopy(receiver.game.round)
+        kyoku['turn'].update(last_event=deepcopy(receiver.game.last_cause), last_event_seq=receiver.last_event_seq)
+        pending = {key: deepcopy(value) for key, value in request.items()
+                   if key not in {'yamai', 'kind', 'session_id', 'game_id', 'seq'}}
+        pending.update(remaining_ms=20999 if selection is None else 0,
+                       decision_group_remaining_ms=20999, selection=selection)
+        state = {key: deepcopy(receiver.welcome[key]) for key in ('mode', 'seat', 'view', 'players')}
+        state.update(game_phase='in_kyoku', scores=receiver.game.scores.copy(), kyotaku=receiver.game.kyotaku,
+                     kyoku=kyoku, next_kyoku=None, final_rankings=None, time_bank_ms=receiver.time_bank_ms,
+                     pending_requests=[pending])
+        identity = {key: receiver.welcome[key] for key in ('yamai', 'session_id', 'game_id')}
+        return dict(identity, kind='snapshot', seq=request['seq'] + 1,
+                    replaces_through_seq=request['seq'], state=state)
+
+    def test_snapshot_cannot_restore_a_furiten_ron_option_or_selection(self):
+        for own_discard in ('9m', '3m'):
+            for selected in (False, True):
+                with self.subTest(own_discard=own_discard, selected=selected):
+                    trace, old, request = self.furiten_reaction(own_discard=own_discard)
+                    selection = dict(action_id='h', source='user', elapsed_ms=1, time_bank_ms=15000) if selected else None
+                    snapshot = self.reaction_snapshot(old, request, selection)
+                    welcome = dict(trace['welcome'], resumed=True, replay_from_seq=1,
+                                   replay_through_seq=snapshot['replaces_through_seq'])
+                    receiver = self.receiver(welcome)
+                    self.assert_rejected_atomically(receiver, snapshot)
+                    with self.assertRaises(v.ArtifactError) as error:
+                        v._check_snapshot(snapshot, rules=welcome['rules'])
+                    self.assertEqual(error.exception.code, 'invalid_message')
+
+    def test_snapshot_pass_preserves_original_hora_candidates(self):
+        trace = self.trace('pass_cannot_generate_own_hora')
+        receiver = self.receiver(trace['welcome'])
+        for step in trace['steps'][:5]:
+            receiver.receive(self.raw(step['message']))
+        request = trace['steps'][4]['message']
+        selection = dict(action_id='n', source='user', elapsed_ms=1, time_bank_ms=15000)
+        snapshot = self.reaction_snapshot(receiver, request, selection)
+        snapshot['seq'], snapshot['replaces_through_seq'] = 6, 5
+        snapshot['state']['kyoku']['self_state']['temporary_furiten'] = True
+        self.assertEqual(receiver.receive(self.raw(snapshot)), 'applied')
+        self.assertTrue(receiver.game.round['self_state']['temporary_furiten'])
+        self.assertEqual(receiver.requests[request['request_id']]['legal_actions'], request['legal_actions'])
+
+    def test_retired_observer_action_is_not_a_play_session_late_action(self):
+        trace = self.trace('wire_complete_game')
+        identity = {key: trace['welcome'][key] for key in ('yamai', 'session_id', 'game_id')}
+        old = dict(identity, session_id='old')
+        message = dict(old, kind='action', request_id='r1', action_id='a1')
+        validate = v._session_schema_validator(self.schemas, self.digest)
+        for mode in ('play', 'spectate', 'replay'):
+            with self.subTest(mode=mode):
+                context = dict(identity=identity, mode='spectate', known_request_ids=[],
+                               retired_sessions=[dict(old, mode=mode)])
+                expected = {'code': 'ignored', 'severity': None} if mode == 'play' else {'code': 'invalid_message', 'severity': 'fatal'}
+                self.assertEqual(classify_player_input(message, context, validate), expected)
+
     def test_spectate_capability_rejection_precedes_limits(self):
         trace = self.trace('spectate_requires_snapshot')
         trace['join']['receive_limits']['max_json_depth'] = 16
@@ -500,6 +670,23 @@ class SessionInvariants(unittest.TestCase):
                     negotiate(trace['hello'], trace['join'], trace['welcome'], trace['context'],
                               validate, v.PROTOCOL, v.PROFILE_REVISION, self.digest)
                 self.assertEqual(error.exception.code, expected)
+
+    def test_group_deadline_includes_grace_before_sequence_gap(self):
+        for future in (False, True):
+            for deadline in (20999, 21000):
+                with self.subTest(future=future, deadline=deadline):
+                    trace = self.trace('pass_cannot_generate_own_hora')
+                    receiver = self.receiver(trace['welcome'])
+                    for step in trace['steps'][:4]:
+                        receiver.receive(self.raw(step['message']))
+                    request = trace['steps'][4]['message']
+                    request['decision_group_deadline_ms'] = deadline
+                    if future:
+                        request['seq'] += 100
+                    if deadline < 21000:
+                        self.assert_rejected_atomically(receiver, request)
+                    else:
+                        self.assertEqual(receiver.receive(self.raw(request)), 'sequence_gap' if future else 'applied')
 
     def test_request_cause_distinguishes_identical_events(self):
         for stale in (False, True):

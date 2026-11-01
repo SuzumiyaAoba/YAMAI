@@ -34,6 +34,22 @@
 
       checkerPackages =
         pkgs: let
+          quintCli = pkgs.runCommand "quint-cli-${pkgs.quint.version}-yamai" { } ''
+            mkdir -p "$out/share/quint"
+            ln -s ${pkgs.quint.quint-cli}/share/quint/node_modules "$out/share/quint/node_modules"
+            cp -r ${pkgs.quint.quint-cli}/share/quint/dist "$out/share/quint/dist"
+            chmod -R u+w "$out/share/quint/dist"
+            # Allow a slow JVM startup and preserve backend failure explanations.
+            substituteInPlace "$out/share/quint/dist/src/apalache.js" \
+              --replace-fail "const GRPC_TIMEOUT_MS = 5000;" "const GRPC_TIMEOUT_MS = 30000;" \
+              --replace-fail "const GRPC_MAX_CONNECT_RETRIES = 60;" "const GRPC_MAX_CONNECT_RETRIES = 300;"
+            substituteInPlace "$out/share/quint/dist/src/verify.js" \
+              --replace-fail "('error', { ...verifying, errors: tlaResult.value.errors })" \
+                "(tlaResult.value.explanation, { ...verifying, errors: tlaResult.value.errors })" \
+              --replace-fail "('error', { ...verifying, errors: distResult.value.errors })" \
+                "(distResult.value.explanation, { ...verifying, errors: distResult.value.errors })"
+          '';
+          quintRuntime = pkgs.quint.override { buildNpmPackage = _: quintCli; };
           isolatedQuint = pkgs.writeShellScriptBin "quint" ''
             set -eu
             case "''${1-}" in
@@ -46,11 +62,11 @@
                 done
                 if [ "$yamai_has_endpoint" -eq 0 ]; then
                   yamai_quint_port="$(${pkgs.python3}/bin/python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-                  exec ${pkgs.quint.out}/bin/quint "$@" --server-endpoint "127.0.0.1:$yamai_quint_port"
+                  exec ${quintRuntime.out}/bin/quint "$@" --server-endpoint "127.0.0.1:$yamai_quint_port"
                 fi
                 ;;
             esac
-            exec ${pkgs.quint.out}/bin/quint "$@"
+            exec ${quintRuntime.out}/bin/quint "$@"
           '';
         in [
           isolatedQuint
@@ -128,6 +144,14 @@
               NEXT Next
               INVARIANT Inv
             '';
+            quintSmokeSpec = pkgs.writeText "YAMAI_Quint_Smoke.qnt" ''
+              module YAMAI_Quint_Smoke {
+                var x: int
+                action init = x' = 0
+                action step = x' = x
+                val smoke_invariant = x == 0
+              }
+            '';
           } ''
             set -eu
             mkdir "$out"
@@ -139,6 +163,12 @@
             (
               cd "$TMPDIR"
               tlc YAMAI_TLC_Smoke.tla > "$out/tlc-check.log" 2>&1
+              if ! quint verify --main YAMAI_Quint_Smoke --backend tlc \
+                --invariants smoke_invariant --verbosity 1 "$quintSmokeSpec" \
+                > "$out/quint-backend-check.log" 2>&1; then
+                cat "$out/quint-backend-check.log" >&2
+                exit 1
+              fi
             )
             java -version > "$out/java-version" 2>&1
             z3 -version > "$out/z3-version"

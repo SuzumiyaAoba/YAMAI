@@ -1822,6 +1822,7 @@ def _session_schema_validator(schemas: SchemaSet, expected_hash: str, definition
         except ArtifactError as error:
             raise ArtifactError("unsupported_capability", "extension schema cannot be loaded: " + str(error)) from error
     proposal = {"$ref": urn + "join-proposal"}
+    grace_ms = rules["time_control"]["grace_ms"] if rules is not None else None
 
     def validate(kind: str, message: dict) -> None:
         try:
@@ -1829,8 +1830,7 @@ def _session_schema_validator(schemas: SchemaSet, expected_hash: str, definition
                 _check_decision_cause(message["request"], message["cause"])
                 return
             if kind == "pending-request":
-                _check_request(message, grace_ms=rules["time_control"]["grace_ms"] if rules is not None else None,
-                               extension_contexts=extension_contexts)
+                _check_request(message, grace_ms=grace_ms, extension_contexts=extension_contexts)
                 return
             if kind == "visible-event":
                 _check_event_visibility(message["event"], message["mode"], message["view"], message["seat"])
@@ -1848,8 +1848,7 @@ def _session_schema_validator(schemas: SchemaSet, expected_hash: str, definition
             else:
                 schemas.validate(message, {"$ref": urn + kind})
             if message.get("kind") == "request":
-                _check_request(message, grace_ms=rules["time_control"]["grace_ms"] if rules is not None else None,
-                               extension_contexts=extension_contexts)
+                _check_request(message, grace_ms=grace_ms, extension_contexts=extension_contexts)
             elif message.get("kind") == "snapshot":
                 _check_snapshot(message, extension_contexts, rules=rules)
             else:
@@ -1923,7 +1922,7 @@ def semantic_session_trace(trace: Mapping[str, Any], expected_hash: str) -> None
                 w = session["welcome"]
                 identity = {key:w[key] for key in ("yamai", "session_id", "game_id")}
                 for action in session.get("old_actions", []):
-                    result = classify_player_input(action, {"identity":identity,"known_request_ids":[],"retired_sessions":retired}, validate)
+                    result = classify_player_input(action, {"identity":identity,"mode":w["mode"],"known_request_ids":[],"retired_sessions":retired}, validate)
                     _require(result["code"] == "ignored", "invalid_message", "retired session affected new negotiation")
                 receiver = Receiver(w, lambda raw: strict_load_bytes(raw, max_bytes=1048576), _session_schema_validator(schemas, expected_hash, rules=w["rules"]))
                 for message in session["messages"]:
@@ -1931,7 +1930,7 @@ def semantic_session_trace(trace: Mapping[str, Any], expected_hash: str) -> None
                 actual.append({"session_id":w["session_id"],"game_id":w["game_id"],"last_seq":receiver.applied,"ended":receiver.ended})
                 seen_sessions.append(w["session_id"])
                 seen_games.append(w["game_id"])
-                retired.append(identity)
+                retired.append({**identity, "mode": w["mode"]})
                 previous = receiver
         else:
             raise ArtifactError("vector_error", "unknown session trace")
@@ -2081,6 +2080,7 @@ def semantic_ledger_trace(trace: Mapping[str, Any], expected_hash: str) -> None:
                     fatal_at = now
                     continue
                 if kind == "action":
+                    _require(client["mode"] == "play", "invalid_message", "observer session sent an action")
                     _require(receiver.applied >= replay_through, "invalid_message", "action precedes completion of resume replay")
                     rid = msg["request_id"]
                     if receiver.ended:

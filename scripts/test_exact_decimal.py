@@ -246,8 +246,10 @@ test_exact_decimal._exercise(sys.argv[2])
 assert sys.get_int_max_str_digits() == 640
 print(sys.argv[1], sys.argv[2], 'passed')
 '''
+                # Allow scheduling delays on busy builders while retaining
+                # the child's 20-second CPU and 512 MiB address-space guards.
                 result = subprocess.run([sys.executable, '-c', program, backend, case],
-                                        cwd=SCRIPTS, capture_output=True, text=True, timeout=30,
+                                        cwd=SCRIPTS, capture_output=True, text=True, timeout=120,
                                         env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
                 if backend == 'c' and result.returncode == 77:
                     self.skipTest('optional native Decimal backend unavailable')

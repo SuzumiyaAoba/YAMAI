@@ -338,6 +338,15 @@ class Receiver:
             effects.append(action)
         self.expected_effects = effects
 
+    def _check_ron_candidates(self, request: dict) -> None:
+        if "decision_group_id" not in request:
+            return
+        if any(c["action"]["type"] == "hora" for c in request["legal_actions"]):
+            try:
+                self.game.check_ron_furiten(request["seat"])
+            except (GameError, ScoringError) as error:
+                raise SessionError("invalid_message", str(error)) from error
+
     def _check_effect(self, event: dict) -> None:
         if self.unadopted_reaction is not None:
             reaction = self.unadopted_reaction
@@ -645,6 +654,7 @@ class Receiver:
                 require(cause is not None and cause["kind"] == "event", "invalid_message", "request does not refer to an applied event")
                 self.validate("decision-cause", {"request":message,"cause":cause["event"]})
                 require(cause["event"] == self.game.last_cause, "invalid_message", "request does not refer to the current decision event")
+                self._check_ron_candidates(message)
                 self._observe_request_ids(message)
                 self.request_ids.add(message["request_id"])
                 self.active_requests.add(message["request_id"])
@@ -744,7 +754,7 @@ def replay_plan(history: list[bytes | None], expected: int, received: int, *, sn
 def classify_player_input(message: dict, context: dict, validate: Callable[[str, dict], None]) -> dict:
     if isinstance(message, dict) and message.get("kind") == "action":
         for old in context.get("retired_sessions", []):
-            if all(message.get(key) == old[key] for key in ("yamai", "session_id", "game_id")):
+            if old.get("mode", "play") == "play" and all(message.get(key) == old[key] for key in ("yamai", "session_id", "game_id")):
                 try:
                     validate("player-application", message)
                     return {"code": "ignored", "severity": None}
@@ -754,6 +764,8 @@ def classify_player_input(message: dict, context: dict, validate: Callable[[str,
     if (not isinstance(message, dict) or message.get("kind") != "action"
             or "seq" in message or "original_seq" in message
             or not all(message.get(key) == value for key, value in identity.items())):
+        return {"code": "invalid_message", "severity": "fatal"}
+    if context.get("mode", "play") != "play":
         return {"code": "invalid_message", "severity": "fatal"}
     known = message.get("request_id") in context["known_request_ids"] if isinstance(message.get("request_id"), str) else False
     try:

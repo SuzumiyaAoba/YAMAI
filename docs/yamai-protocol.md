@@ -347,7 +347,7 @@ hostは同一 `seq` の再送、resume replayおよびrange replayに、ledger e
         "1.0-draft.1"
       ],
       "hashes": {
-        "1.0-draft.1": "sha256:a189dece5cedebfc545a8300970ea375220ec0436a34401d42a4cadf8fb3c27a"
+        "1.0-draft.1": "sha256:b79487c4a6d667bdf1661463a2c756a21e7fe23454f88fedd625c11513b0ac8c"
       },
       "protocol_versions": {
         "1.0-draft.1": [
@@ -382,7 +382,7 @@ hostは同一 `seq` の再送、resume replayおよびrange replayに、ledger e
   "seat": 0,
   "profile": "riichi-4p",
   "profile_revision": "1.0-draft.1",
-  "profile_hash": "sha256:a189dece5cedebfc545a8300970ea375220ec0436a34401d42a4cadf8fb3c27a",
+  "profile_hash": "sha256:b79487c4a6d667bdf1661463a2c756a21e7fe23454f88fedd625c11513b0ac8c",
   "client": {
     "name": "ExampleAI",
     "version": "2.3.0"
@@ -426,7 +426,7 @@ profile_hashは、vector manifestのprofile_hash_inputsに列挙したJSONをpro
   "view": "seat",
   "profile": "riichi-4p",
   "profile_revision": "1.0-draft.1",
-  "profile_hash": "sha256:a189dece5cedebfc545a8300970ea375220ec0436a34401d42a4cadf8fb3c27a",
+  "profile_hash": "sha256:b79487c4a6d667bdf1661463a2c756a21e7fe23454f88fedd625c11513b0ac8c",
   "client": {
     "name": "ExampleAI",
     "version": "2.3.0"
@@ -472,7 +472,7 @@ profile_hashは、vector manifestのprofile_hash_inputsに列挙したJSONをpro
   "view": "seat",
   "profile": "riichi-4p",
   "profile_revision": "1.0-draft.1",
-  "profile_hash": "sha256:a189dece5cedebfc545a8300970ea375220ec0436a34401d42a4cadf8fb3c27a",
+  "profile_hash": "sha256:b79487c4a6d667bdf1661463a2c756a21e7fe23454f88fedd625c11513b0ac8c",
   "players": [
     {
       "seat": 0,
@@ -807,6 +807,8 @@ chi/ponの複合打牌では `tsumogiri:false` とする。喰い替えは、鳴
 現在の和了前手牌から§7.6.2.7で求める形の待ち牌種集合を `W` とする。自分の当該局の全捨て牌履歴に `W` のいずれかがある場合は捨て牌フリテンであり、`W` の全牌へのロンを禁止する（MUST）。他家が鳴いた自分の捨て牌も履歴から除かない。手牌が変われば現在のWで再評価し、役の有無や山の残枚数では変更しない。
 
 他家の打牌または許可された槓宣言牌が現在の形を完成する場合、その反応で `hora` を選ばなければ見逃しとなる。役がないためhora候補がない場合とtimeoutによるnoneも含む（MUST）。リーチ成立後の見逃しは `riichi_furiten:true` として局終了まで保持し、それ以外は `temporary_furiten:true` として自分の次の自摸でだけ解除する。鳴きや打牌だけでは解除しない。既に合法horaを選択して優先順位に負けた場合は見逃しに含めない。いずれかのフリテン中は全ロンを禁止するが、役のある自摸和了は許可する。
+
+受信者も、自己の既知のtemporary_furiten・riichi_furiten、および可視の完全手牌と自分の全捨て牌履歴から確定する捨て牌フリテンを検査する（MUST）。鳴かれた河牌と赤五を牌種へ正規化した履歴も含め、和了牌以外の待ち牌が自分の河にあってもロンを禁止する。これらに違反する新規反応requestのhora候補、snapshotで復元するOPEN requestのhora候補または固定済みhora選択、およびロン結果はfatal invalid_messageとする。見送り選択自体でフリテンへ進んだSELECTED requestでは、元の合法候補を変更せず保持する。自摸和了へこのロン専用の禁止を適用せず、非公開手牌や他seatの非公開フリテンを推測して検査しない。
 
 ### 7.4 event
 
@@ -1892,7 +1894,11 @@ Host→Player専用のenvelope memberである `seq` または `original_seq` �
 
 第5層のmode制約はseq欠落より先に検査する。spectate/replayへのrequest・ACKは、そのpayloadが単独のSchemaに適合していてもfatal invalid_messageとし、未来seqを理由にsequence_gapへ読み替えてはならない（MUST NOT）。保持済みseqの同一byte再送・内容衝突と置換済み範囲の扱いは第4層を先に適用する。
 
+spectate/replay sessionからのactionも、第5層でfatal invalid_messageとして拒否する（MUST）。request IDの既知・未知、action_idの不備、終局後の入力であることを理由に、recoverable invalid_action/invalid_messageまたは無応答へ変更してはならない（MUST NOT）。同じtransport上の終了済みsessionへの後着actionを無視する例外は、元のsessionもplayである場合だけ適用する。現在のsessionが観戦であっても、終了済みplayの正しい後着actionにはその例外を適用できる。
+
 第11節のview投影も第5層で検査する。start_kyoku.handsのtiles/countとtsumo.paiの公開・非公開は、既に交渉したmode/view/seatから判定できるため、未来seqでも不一致はfatal invalid_messageとする（MUST）。手番や牌の保存など欠落中のeventに依存する状態検査は第7層に残し、未来の局面を現在状態へ仮適用してはならない（MUST NOT）。
+
+反応requestの `decision_group_deadline_ms >= rules.time_control.grace_ms + timeout_ms + time_bank_ms` も、既知のrulesと当該requestだけで判定できる第5層の条件である。猶予時間を省いた比較で済ませず、未来seqでも違反をfatal invalid_messageとして欠番より先に拒否する（MUST）。他memberの未受信requestは推測せず、各受信者はまず自分の個別期限が共通期限内に収まることを検査する。
 
 非対応のWebSocket binary messageは `unsupported_frame`、JSONLの先頭byteや改行境界の違反は `invalid_frame` とする。WebSocketの長さ0のtext messageはframeとして有効だがJSON textではないため、`invalid_json` とする。空白だけのtext messageも同じである。frame検査を通過したpayloadの不正UTF-8またはBOMは `invalid_json` とする。ただしWebSocket層の不正UTF-8は第4.3節の接続失敗処理を優先する。例えばBOMで始まるJSONL行は先頭byteが `{` ではないため、第1層で `invalid_frame` となる。
 
@@ -2435,7 +2441,7 @@ Protocol Version は message Schema と参照先、および交渉入力を検�
 8. ダブルロン、頭ハネ、三家和
 9. 通常流局、九種九牌、途中流局
 10. timeout と default action
-11. play/replay の情報秘匿
+11. play/replay の情報秘匿と、観戦・replayからのactionの拒否
 12. message・depth・action 数上限、ゲーム全体の点数範囲を保証するrulesの受理境界
 13. 暗槓・大明槓・加槓ごとの槓ドラ公開時点
 14. `han`、`yakus`、`bonuses`、役満倍数の整合、役IDの重複・排他・必要面子数と牌種条件・有効ルール・公開履歴との照合、複合役満の両立、和了牌・可視手牌・公開面子の牌種照合、公開字牌面子で確定する役の欠落禁止、20符・25符の適用条件の双方向検査と公開面子からの符下限、公開された槓子数・面子と役の一致、大四喜と四暗刻ロンの倍化

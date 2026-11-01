@@ -295,6 +295,23 @@ def check_kan_declaration_hand(hand: dict, declaration: dict) -> None:
                 "kan declaration exceeds the concealed hand count")
 
 
+def check_ron_furiten(kyoku: dict, actor: int, rules: dict | None, self_seat: int | None = None,
+                      tile: str | None = None) -> None:
+    """Use disclosed furiten flags and complete visible hands, never hidden tiles."""
+    if actor == self_seat:
+        own = kyoku["self_state"]
+        require(not (own["temporary_furiten"] or own["riichi_furiten"]),
+                "ron while a known furiten flag is active")
+    river = {tile_index(discard["pai"]) for discard in kyoku["rivers"][actor]}
+    if tile is not None:
+        require(tile_index(tile) not in river, "ron on a previously discarded winning tile")
+    if rules is not None and "tiles" in kyoku["hands"][actor]:
+        hand = {"concealed_tiles": kyoku["hands"][actor]["tiles"],
+                "melds": scoring_melds(kyoku["melds"][actor])}
+        waiting = waits(hand, rules)
+        require(not waiting & river, "ron while the visible hand is discard-furiten")
+
+
 def check_hora_payments(wins: list[dict], kyoku: dict, rules: dict) -> None:
     """Recompute public amounts without assuming access to hidden hands."""
     nearest = min(wins, key=lambda w: (w["actor"] - w["target"]) % 4)["actor"]
@@ -859,6 +876,16 @@ def validate_snapshot_state(snapshot: dict, rules: dict | None = None) -> None:
                     "more than four copies of a tile")
         else:
             inventory(known, rules)
+        for request in snapshot.get("pending_requests", []):
+            if "decision_group_id" not in request:
+                continue
+            selection = request["selection"]
+            candidates = request["legal_actions"]
+            if selection is not None:
+                candidates = [c for c in candidates if c["action_id"] == selection["action_id"]]
+            if any(c["action"]["type"] == "hora" for c in candidates):
+                check_ron_furiten(kyoku, request["seat"], rules,
+                                 snapshot["seat"] if snapshot["mode"] == "play" else None)
     require(snapshot["game_phase"] != "ended"
             or snapshot.get("final_rankings") == rankings(snapshot["scores"]),
             "snapshot rankings differ")
@@ -977,16 +1004,11 @@ class EventState:
 
     def _check_ron_furiten(self, actor: int, tile: str) -> None:
         """Check known flags and visible waits, without guessing hidden hands."""
-        r = self.round
-        if actor == self.self_seat:
-            require(not r["self_state"]["temporary_furiten"] and not r["self_state"]["riichi_furiten"],
-                    "ron while a known furiten flag is active")
-        discarded = {tile_index(t["pai"]) for t in r["rivers"][actor]}
-        # The claimed winning tile must be a wait even in a hidden view.
-        require(tile_index(tile) not in discarded, "ron on a previously discarded winning tile")
-        if "tiles" in r["hands"][actor]:
-            require(not waits(self._scoring_hand(actor), self.rules) & discarded,
-                    "ron while the visible hand is discard-furiten")
+        check_ron_furiten(self.round, actor, self.rules, self.self_seat, tile)
+
+    def check_ron_furiten(self, actor: int) -> None:
+        """Check only facts disclosed to this receiver, including called discards."""
+        check_ron_furiten(self.round, actor, self.rules, self.self_seat)
 
     def _meld(self, event: dict) -> None:
         r, actor, kind = self.round, event["actor"], event["type"]

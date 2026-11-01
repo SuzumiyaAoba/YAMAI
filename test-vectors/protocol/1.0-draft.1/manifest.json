@@ -3,7 +3,7 @@
   "protocol_version": "1.0-draft.1",
   "profile": "riichi-4p",
   "profile_revision": "1.0-draft.1",
-  "profile_hash": "sha256:a189dece5cedebfc545a8300970ea375220ec0436a34401d42a4cadf8fb3c27a",
+  "profile_hash": "sha256:b79487c4a6d667bdf1661463a2c756a21e7fe23454f88fedd625c11513b0ac8c",
   "registry": [
     "registry/protocol/1.0-draft.1/registry.json",
     "registry/riichi-4p/1.0-draft.1/registry.json"
@@ -2552,6 +2552,54 @@
     {
       "id": "V422_action_original_seq_is_fatal",
       "area": "direction-error-precedence",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V423_spectate_action_is_fatal",
+      "area": "mode-input-error-precedence",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V424_replay_action_is_fatal",
+      "area": "mode-input-error-precedence",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V425_temporary_furiten_ron_candidate",
+      "area": "observable-furiten-request",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V426_discard_furiten_ron_candidate",
+      "area": "observable-furiten-request",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V427_snapshot_open_furiten_ron_candidate",
+      "area": "observable-furiten-snapshot",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V428_snapshot_selected_furiten_ron",
+      "area": "observable-furiten-snapshot",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V429_visible_discard_furiten_ron_result",
+      "area": "observable-furiten-settlement",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V430_group_deadline_grace_precedes_gap",
+      "area": "group-deadline-error-precedence",
       "expect_positive": "valid",
       "expect_negative": "invalid_message"
     }
