@@ -1,5 +1,5 @@
 {
-  description = "YAMAI protocol verification environment (Quint, TLC, and Z3)";
+  description = "YAMAI protocol verification environment (Rocq, Quint, TLC, and Z3)";
 
   inputs = {
     # The unstable branch is used for Linux and Apple Silicon macOS.
@@ -32,6 +32,14 @@
           }
         );
 
+      rocqPackages = pkgs: [ pkgs.rocq-core pkgs.rocqPackages.stdlib ];
+
+      schemaModules = pkgs: pkgs.importNpmLock.buildNodeModules {
+        inherit (pkgs) nodejs;
+        npmRoot = ./verification/schema;
+        derivationArgs = { pname = "yamai-schema-node-modules"; version = "1"; };
+      };
+
       checkerPackages =
         pkgs: let
           quintCli = pkgs.runCommand "quint-cli-${pkgs.quint.version}-yamai" { } ''
@@ -61,7 +69,7 @@
                   esac
                 done
                 if [ "$yamai_has_endpoint" -eq 0 ]; then
-                  yamai_quint_port="$(${pkgs.python3}/bin/python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+                  yamai_quint_port="$(${pkgs.nodejs}/bin/node -e 'const s = require("node:net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')"
                   exec ${quintRuntime.out}/bin/quint "$@" --server-endpoint "127.0.0.1:$yamai_quint_port"
                 fi
                 ;;
@@ -83,7 +91,8 @@
         { pkgs, ... }:
         {
           default = pkgs.mkShell {
-            packages = checkerPackages pkgs;
+            packages = checkerPackages pkgs ++ rocqPackages pkgs ++ [ pkgs.nodejs ];
+            NODE_PATH = "${schemaModules pkgs}/node_modules";
 
             shellHook = ''
               if [ -t 1 ]; then
@@ -99,37 +108,57 @@
       checks = forEachSystem (
         { pkgs, ... }:
         let
-          artifactValidatorCheck = pkgs.runCommand "yamai-artifact-validator" {
-            src = ./.;
-            nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.jsonschema ])) ];
+          rocqProofCheck = pkgs.runCommand "yamai-rocq-proofs" {
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./release-manifest.json ./test-vectors ./verification/official-data.mts
+                (pkgs.lib.fileset.fileFilter (f: f.hasExt "v" ||
+                  builtins.elem f.name [ "_CoqProject" "check.sh" "vector_cases.mts" ]) ./verification/rocq)
+              ];
+            };
+            nativeBuildInputs = rocqPackages pkgs ++ [ pkgs.nodejs ];
+          } ''
+            mkdir "$out"
+            sh "$src/verification/rocq/check.sh" > "$out/proofs.log" 2>&1 || {
+              cat "$out/proofs.log" >&2
+              exit 1
+            }
+          '';
+          officialDataCheck = pkgs.runCommand "yamai-official-data" {
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./release-manifest.json ./registry ./schemas ./test-vectors
+                ./scripts ./docs/yamai-protocol.md ./docs/README.md ./docs/artifacts.md
+                ./verification/README.md ./verification/quint/README.md ./verification/official-data.mts
+                ./verification/rocq/vector_cases.mts ./verification/schema/tsconfig.json
+                (pkgs.lib.fileset.fileFilter (f: f.hasExt "qnt") ./verification/quint)
+                (pkgs.lib.fileset.fileFilter (f: f.hasExt "v") ./verification/rocq)
+                ./verification/schema/check.mts ./verification/schema/profile-hash.mts ./verification/schema/test.mts
+              ];
+            };
+            nativeBuildInputs = [ pkgs.nodejs ];
+            NODE_PATH = "${schemaModules pkgs}/node_modules";
           } ''
             set -eu
             mkdir "$out"
-            validator="$src/scripts/validate_artifacts.py"
-            if [ ! -f "$validator" ]; then
-              echo "scripts/validate_artifacts.py is not present" >&2
-              exit 1
-            fi
-            cd "$src"
-            python3 scripts/validate_artifacts.py > "$out/validate.log" 2>&1
-            python3 scripts/test_validator.py > "$out/regression.log" 2>&1
-            python3 scripts/test_exact_decimal.py > "$out/exact-decimal-regression.log" 2>&1
-            python3 scripts/test_scoring_reference.py > "$out/scoring-regression.log" 2>&1
-            python3 scripts/test_session_contract.py > "$out/session-regression.log" 2>&1
-            python3 scripts/test_game_contract.py > "$out/game-regression.log" 2>&1
-            python3 scripts/test_detached_contract.py > "$out/detached-regression.log" 2>&1
-            python3 scripts/test_resource_contract.py > "$out/resource-regression.log" 2>&1
-            python3 scripts/test_tooling.py > "$out/tooling-regression.log" 2>&1
-            python3 tests/test_regressions.py > "$out/specification-regression.log" 2>&1
-            python3 scripts/check_jsonschema.py > "$out/jsonschema.log" 2>&1
-            oracle="$src/scripts/score_oracle.py"
-            python3 "$oracle" > "$out/score-oracle.log" 2>&1
-            echo "$validator" > "$out/validator"
-            echo "$oracle" > "$out/scoring-oracle"
+            cp -R "$src" source
+            chmod u+w source/verification/schema
+            ln -s "$NODE_PATH" source/verification/schema/node_modules
+            cd source
+            run_check() {
+              log="$1"
+              shift
+              "$@" > "$out/$log.log" 2>&1 || { cat "$out/$log.log" >&2; exit 1; }
+            }
+            run_check types node verification/schema/node_modules/typescript/bin/tsc -p verification/schema
+            run_check official-data node verification/schema/check.mts
+            run_check tests node --test scripts/test_render_docs.mts verification/schema/test.mts
           '';
 
           toolchainCheck = pkgs.runCommand "yamai-quint-toolchain" {
-            artifactDependency = artifactValidatorCheck;
+            artifactDependency = officialDataCheck;
             nativeBuildInputs = checkerPackages pkgs;
             tlcSmokeSpec = pkgs.writeText "YAMAI_TLC_Smoke.tla" ''
               ---- MODULE YAMAI_TLC_Smoke ----
@@ -731,7 +760,8 @@
         in
         {
           quint-toolchain = toolchainCheck;
-          artifact-validator = artifactValidatorCheck;
+          rocq-proofs = rocqProofCheck;
+          official-data = officialDataCheck;
           quint-model = safetyCheck;
           quint-model-temporal = temporalCheck;
           quint-model-witnesses = witnessCheck;

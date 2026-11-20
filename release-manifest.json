@@ -16,7 +16,7 @@
       "name": "riichi-4p",
       "revision": "1.0-draft.1",
       "document": "docs/yamai-protocol.md",
-      "profile_hash": "sha256:b79487c4a6d667bdf1661463a2c756a21e7fe23454f88fedd625c11513b0ac8c"
+      "profile_hash": "sha256:63b8cdfd0379d23a3e087a5a808a77682b85e7e01ff3f010dc144bbebe68e199"
     }
   ],
   "normative_documents": [
@@ -60,37 +60,6 @@
     "test-vectors/protocol/1.0-draft.1/vectors.json",
     "test-vectors/riichi-4p/1.0-draft.1/scoring.json"
   ],
-  "validator": {
-    "path": "scripts/validate_artifacts.py",
-    "support_files": [
-      "scripts/exact_decimal.py",
-      "scripts/test_exact_decimal.py",
-      "scripts/request_contract.py",
-      "scripts/detached_contract.py",
-      "scripts/test_detached_contract.py",
-      "scripts/scoring_reference.py",
-      "scripts/session_contract.py",
-      "scripts/game_contract.py",
-      "scripts/resource_contract.py",
-      "scripts/test_scoring_reference.py",
-      "scripts/test_session_contract.py",
-      "scripts/test_game_contract.py",
-      "scripts/test_resource_contract.py",
-      "scripts/test_validator.py",
-      "scripts/check_jsonschema.py",
-      "scripts/score_oracle.py",
-      "scripts/render_docs.py",
-      "scripts/test_tooling.py",
-      "tests/test_regressions.py"
-    ],
-    "command": "python3 scripts/validate_artifacts.py",
-    "full_conformance": false,
-    "scoring_oracle": {
-      "path": "scripts/score_oracle.py",
-      "command": "python3 scripts/score_oracle.py",
-      "backend": "scripts/scoring_reference.py"
-    }
-  },
   "profile_hash_scope": {
     "canonicalization": "RFC8785-JCS",
     "inputs": [
@@ -128,10 +97,25 @@
       "verification/quint/yamai_request_liveness.qnt",
       "verification/quint/yamai_resume_delivery.qnt",
       "verification/quint/yamai_session_ledgers.qnt",
-      "verification/quint/yamai_detached_seats.qnt"
+      "verification/quint/yamai_detached_seats.qnt",
+      "verification/rocq/Views.v",
+      "verification/rocq/Negotiation.v",
+      "verification/rocq/Requests.v",
+      "verification/rocq/Reactions.v",
+      "verification/rocq/Delivery.v",
+      "verification/rocq/Sessions.v",
+      "verification/rocq/Transactions.v",
+      "verification/rocq/Game.v",
+      "verification/rocq/FixtureJson.v",
+      "verification/rocq/RequestVectors.v",
+      "verification/rocq/Budgets.v",
+      "verification/rocq/HandScoring.v",
+      "verification/rocq/HandInputs.v",
+      "verification/rocq/HandValue.v",
+      "verification/rocq/ScoringVectors.v"
     ],
     "documentation": "verification/README.md",
-    "scope": "bounded control-flow models; no implementation refinement or model composition proof"
+    "scope": "Rocq theorems on abstract protocol operations, finite histories and scoring, with projections of the official request and scoring fixtures. The verification guide records the projections, assumptions and bounds of the six Quint models."
   },
   "artifact_contract": {
     "same_git_commit_and_tag_required": true,

@@ -1,18 +1,26 @@
 # YAMAI — draft 1
 
-**Yet Another Mahjong AI Interface**
-
-YAMAI は、4人リーチ麻雀の対局ホストと AI プレイヤーが、対局イベント、行動要求、合法手の選択、局結果を交換するプロトコルです。このリポジトリは仕様書、JSON Schema、識別子 registry、テストベクトルと検査実装を提供します。
+YAMAI（Yet Another Mahjong AI Interface）は、4人リーチ麻雀の対局ホストと AI プレイヤーの通信規約です。ホストが合法手を提示し、AI が一つ選ぶと、ホストが打牌・鳴き・和了などの結果を各席に通知します。このリポジトリには、その通信を実装するための仕様書と、実装の挙動を照合するためのテストデータがあります。
 
 | 項目 | 値 |
 |---|---|
 | Protocol Version | `1.0-draft.1` |
 | Profile | `riichi-4p@1.0-draft.1` |
 | Release ID | `yamai-1.0-draft.1` |
-| 通信形式 | UTF-8 JSON / JSON Lines / WebSocket |
+| 通信形式 | UTF-8 の JSON オブジェクトを JSON Lines または WebSocket のテキストメッセージで送信 |
 | モード | `play` / `spectate` / `replay` |
 
-実装は [YAMAI 仕様書](docs/yamai-protocol.md) を基準にしてください。draft 1 は実装と相互運用試験のための仕様であり、版、profile revision、profile hash を明示的に交渉します。
+## 最初の打牌を確かめる
+
+公式ベクトル V261 には、座席 0 の AI が自摸した `9s` を切るまでの通信が記録されています。リポジトリのルートで次を実行すると、AI が返す `action`、ホストが返す `ack`、河に打牌を反映する `dahai` の順に読めます。[付録 B の最小交換例](docs/yamai-protocol.md#appendix-b-最小交換例)
+
+```sh
+jq -r '.V261_session_immutable_wire_ledger.positive.trace.messages[]
+  | select(.message.kind == "action" or .message.kind == "ack" or .message.event.type == "dahai")
+  | .wire' test-vectors/protocol/1.0-draft.1/vectors.json
+```
+
+自作のクライアントやホストでは、担当する機能の正例と負例を入力し、返したメッセージと拒否理由を期待値と照合します。[適合35項目との対応](verification/README.md#適合35項目との対応)
 
 ## ドキュメント
 
@@ -22,22 +30,14 @@ YAMAI は、4人リーチ麻雀の対局ホストと AI プレイヤーが、対
 | [YAMAI 仕様書](docs/yamai-protocol.md) | 通信、状態遷移、麻雀ルール、採点、復旧、適合性の規範本文 |
 | [成果物の仕様](docs/artifacts.md) | ファイル構成、版の一致、profile hash、検査層の関係 |
 | [検証ガイド](verification/README.md) | 実行方法、適合35項目と検査の対応、検証範囲 |
-| [形式モデル](verification/quint/README.md) | 6つの Quint モデル、有限境界、性質と前提 |
+| [Quint モデル](verification/quint/README.md) | 6つの有限状態モデル、安全性・到達性・時間的性質 |
+| [Rocq による証明](verification/README.md#rocq-による証明) | 交渉、要求の競合解決、再送と snapshot、点数保存を含む定理と検査方法 |
 
-## 通信と対局の原則
-
-- ホストは `hello` で版と機能を提示し、`join` を検査して `welcome` を返します。
-- ホストは `event` で状態を確定し、`request` で合法候補と期限を通知します。
-- プレイヤーは `request_id` と `action_id` を指定して選択を返します。
-- ホストは競合する選択を確定し、`ack` と結果イベントを原子的に記録します。
-- ホストメッセージは session ごとの `seq` で順序付け、再送で二重適用しません。
-- 各受信者には許可された view を投影し、再接続でも選択と時計を保持します。
-
-`riichi-4p` はルール宣言、牌山、合法手、フリテン、役・符・点数、複数ロン、供託・本場・責任払い、流局、次局と終局を定義します。3人麻雀、AI の内部処理、サービスのアカウント・認証方式・レーティングは対象外です。公開サービスの認可要件は [仕様書第18.6節](docs/yamai-protocol.md#186-サービスの認証認可との境界) を参照してください。
+`riichi-4p` は、配牌から局の精算、終局までのルールを定めます。AI の思考方法はプレイヤー側で選べます。公開サービスで座席・観戦・牌譜へのアクセスを許可する条件は、サービス側の認証・認可 profile で定めます。[仕様の対象範囲](docs/README.md#対象範囲)・[公開サービスの認可要件](docs/yamai-protocol.md#186-サービスの認証認可との境界)
 
 ## 成果物
 
-[release-manifest.json](release-manifest.json) が同一 release の対象ファイルを列挙します。
+実装には、同じ版の Schema、識別子、公式テストベクトルを組にして使います。対象ファイルと profile hash は [release-manifest.json](release-manifest.json) で確認できます。
 
 | 成果物 | Protocol | `riichi-4p` |
 |---|---|---|
@@ -47,16 +47,12 @@ YAMAI は、4人リーチ麻雀の対局ホストと AI プレイヤーが、対
 
 ## 検証と閲覧
 
-Python 3 の標準ライブラリで成果物の整合性を検査できます。
+同梱データの版・profile hash・JSON Schema は Nix の `official-data`、Rocq の定理と公式例は `rocq-proofs` で検査できます。[実行方法](verification/README.md#実行方法)
+
+文書をブラウザーで読むには、リポジトリのルートで次を実行します。Node.js 22.18 以降、npm の `npx` を使います。mdxr `0.2.0` の初回取得にはネットワーク接続が必要です。
 
 ```sh
-python3 scripts/validate_artifacts.py
+node scripts/render_docs.mts
 ```
 
-HTML の生成には Python 3、Node.js と npm を使用します。mdxr `0.2.0` を使って仕様書と検証ガイドを生成します。
-
-```sh
-python3 scripts/render_docs.py
-```
-
-生成後は `docs/index.html` から各文書を開けます。Gitで管理するMarkdownを原本とし、ローカルに `docs/auth-implementation-plan.mdx` や `docs/spec-review.mdx` がある場合は併せてHTMLを生成します。MDXとHTMLはGit管理対象外です。回帰テスト、独立したJSON Schema検査、形式検証の手順は[検証ガイド](verification/README.md)にあります。
+生成後は `docs/index.html` を開くと、実装したい機能から仕様書の該当節へ移れます。手元に認証・認可の実装計画やレビュー記録があれば、同じ案内から読めます。[原本と生成先の対応](docs/README.md#検査と-html)

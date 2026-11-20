@@ -10,7 +10,7 @@
       "revision": "1.0-draft.1",
       "schema": "urn:yamai:schema:protocol:1.0-draft.1:riichi-4p",
       "rules_schema": "urn:yamai:schema:riichi-4p:1.0-draft.1:riichi-4p-rules",
-      "hash": "sha256:b79487c4a6d667bdf1661463a2c756a21e7fe23454f88fedd625c11513b0ac8c"
+      "hash": "sha256:63b8cdfd0379d23a3e087a5a808a77682b85e7e01ff3f010dc144bbebe68e199"
     }
   ],
   "capabilities": [

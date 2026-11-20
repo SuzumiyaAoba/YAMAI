@@ -1,5 +1,11 @@
 _apalache-out/
-__pycache__/
 .mdxr/
+/verification/schema/node_modules/
 *.mdx
 *.html
+/verification/rocq/*.vo
+/verification/rocq/*.vok
+/verification/rocq/*.vos
+/verification/rocq/*.glob
+/verification/rocq/.*.aux
+/verification/rocq/.*.cache
