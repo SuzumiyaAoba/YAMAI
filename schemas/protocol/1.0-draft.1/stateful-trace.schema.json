@@ -53,10 +53,11 @@
         "linearization_ticket": {
           "$ref": "urn:yamai:schema:protocol:1.0-draft.1:common#/$defs/nonNegativeInteger"
         },
-        "message": {
-          "$ref": "#/$defs/message"
-        }
+        "message": { "type": "object" }
       },
+      "if": { "properties": { "direction": { "const": "out" } } },
+      "then": { "properties": { "message": { "$ref": "urn:yamai:schema:protocol:1.0-draft.1:host-message" } } },
+      "else": { "properties": { "message": { "$ref": "urn:yamai:schema:protocol:1.0-draft.1:player-message" } } },
       "additionalProperties": false,
       "patternProperties": {
         "^x_(?=[A-Za-z0-9_]{3,62}(?![\\s\\S]))[A-Za-z0-9]+_[A-Za-z0-9][A-Za-z0-9_]*(?![\\s\\S])": {}
@@ -86,7 +87,8 @@
           "$ref": "urn:yamai:schema:protocol:1.0-draft.1:common#/$defs/id"
         },
         "message": {
-          "$ref": "#/$defs/message"
+          "$ref": "urn:yamai:schema:protocol:1.0-draft.1:host-message",
+          "required": ["seq"]
         }
       },
       "additionalProperties": false,

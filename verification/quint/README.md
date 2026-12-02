@@ -9,7 +9,7 @@
 | [yamai_protocol.qnt](yamai_protocol.qnt) | session、選択固定→優先順位→ACK→結果、timeout、切断・再開、snapshot、供託の保存則 | seq上限12、期限2、2人の変動する反応者。3人目はnoneで確定済みとし、その定数の通信を射影から除く。seqはこの射影の通信順序を数える |
 | [yamai_protocol_extended.qnt](yamai_protocol_extended.qnt) | version/profile/hash/capabilityの交渉、gap/重複/衝突、要求、未配送の履歴範囲、snapshot、終局 | seq上限8、2人の変動する反応者と1人の確定済みnone。交渉値・payload同一性は有限tag。安全性と到達性を検査する |
 | [yamai_request_liveness.qnt](yamai_request_liveness.qnt) | 1人の自摸判断または**3人全員**の反応group、個別期限、3種類のron policy、ACK順序、原子的な結果公開 | 1 decision/run、放銃者0、他家1～3、各peerの相対seq 0～3、期限0～2、接続は常時安定 |
-| [yamai_resume_delivery.qnt](yamai_resume_delivery.qnt) | 1peerの履歴・受信位置、有限replay範囲、追加backlog、snapshot、切断中の内部処理、一度だけの適用 | 最大6message、1decision、切断1回、gap1回、snapshot1回。他のgroup memberはothers_readyで要約する。履歴はmessage種別の固定tagを保持する |
+| [yamai_resume_delivery.qnt](yamai_resume_delivery.qnt) | 1peerの履歴・受信位置、有限replay範囲、追加backlog、snapshot、切断中の内部処理、一度だけの適用 | 初期化済みの局面以降の相対seqで最大6message、1decision、切断1回、gap1回、snapshot1回。他のgroup memberはothers_readyで要約する。履歴はmessage種別の固定tagを保持する |
 | [yamai_session_ledgers.qnt](yamai_session_ledgers.qnt) | session ごとの seq、取消し後の後着診断、終局前に受け付けて終局後に記録する通知、適用済み位置が履歴の末尾にある再開、観戦の初期 snapshot、replay の最初の番号 | 2 席の ledger の seq 上限はそれぞれ 8 と 6。1 局・1 回の取消しを扱い、3 人目の反応者と牌山・時計・payload を省略する。内部状態 `Cancelled` は wire の終端 status `stale` に対応する |
 | [yamai_detached_seats.qnt](yamai_detached_seats.qnt) | fatal終了seatの恒久無効化、選択/時計の保存、以後の自動defaultと存続seatの進行 | 4seat、3decision（反応2回と単独自摸番1回）、game-scoped bank。小さい整数のG/T/B、内部準備/外部記録のbarrierを射影する。牌・JSON・実際のtoken暗号・kyoku単位の補充は省略 |
 

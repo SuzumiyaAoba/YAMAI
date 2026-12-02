@@ -160,6 +160,15 @@
     {
       "if": {
         "properties": {
+          "capabilities": { "contains": { "const": "resume" } }
+        }
+      },
+      "then": { "required": ["resume"] },
+      "else": { "not": { "required": ["resume"] } }
+    },
+    {
+      "if": {
+        "properties": {
           "mode": {
             "const": "play"
           }

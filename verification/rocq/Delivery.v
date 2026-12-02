@@ -156,9 +156,8 @@ Section Delivery.
     | Snapshot w k v =>
         if cap && (k =? i) then
           if i =? applied p then
-            if (0 <? i) || midgame ||
-                 match recovery p with Some _ => true | None => false end then
-              (* 開始前の初期化・回復は初めて状態を与える。 *)
+            if (0 <? i) || midgame then
+              (* seq=1 の初期化は途中観戦だけ。回復待ちはこの許可を与えない。 *)
               if i =? 0 then (Applied, accept p i w v)
               else if view_eq (visible p) v then (Applied, accept p i w v)
                    else (InvalidSnapshot, p)
@@ -170,6 +169,11 @@ Section Delivery.
                end
         else (InvalidSnapshot, p)
     end.
+
+  Theorem initial_snapshot_mode cap midgame p w image :
+    applied p = 0 -> receive cap midgame p 0 (Snapshot w 0 image) =
+      if cap && midgame then (Applied, accept p 0 w image) else (InvalidSnapshot, p).
+  Proof. intro H. unfold receive. rewrite H. destruct cap, midgame; reflexivity. Qed.
 
   Theorem old_seq_never_reapplied cap midgame p i e :
     i < applied p -> receive cap midgame p i e = (old_message p i (bytes e), p).
@@ -230,8 +234,7 @@ Section Delivery.
     - destruct (i =? applied p); [apply accept_frontier|].
       unfold frontier, waiting. cbn [snd applied recovery]. destruct (recovery p); lia.
     - destruct (cap && (k =? i)); [|apply Nat.le_max_l]. destruct (i =? applied p).
-      + destruct ((0 <? i) || midgame || match recovery p with Some _ => true | None => false end);
-          [|apply Nat.le_max_l]. destruct (i =? 0); [apply accept_frontier|].
+      + destruct ((0 <? i) || midgame); [|apply Nat.le_max_l]. destruct (i =? 0); [apply accept_frontier|].
         destruct (view_eq (visible p) v); [apply accept_frontier|apply Nat.le_max_l].
       + destruct (recovery p); [|apply Nat.le_max_l].
         destruct (_ <=? k); [apply accept_frontier|apply Nat.le_max_l].
@@ -281,8 +284,7 @@ Section Delivery.
       assert (Ha : aligned log (accept p i w v)).
       { apply (aligned_accept _ _ _ (Snapshot w k v)); auto. congruence. }
       destruct (cap && (k =? i)); [|exact Hp]. destruct (i =? applied p).
-      + destruct ((0 <? i) || midgame || match recovery p with Some _ => true | None => false end);
-          [|exact Hp]. destruct (i =? 0); [exact Ha|]. destruct (view_eq (visible p) v); assumption.
+      + destruct ((0 <? i) || midgame); [|exact Hp]. destruct (i =? 0); [exact Ha|]. destruct (view_eq (visible p) v); assumption.
       + destruct (recovery p) as [n|]; [|exact Hp]. destruct (n <=? k); assumption.
   Qed.
 
@@ -290,7 +292,8 @@ Section Delivery.
   Inductive reachable (cap midgame : bool) : list entry -> peer -> Prop :=
   | Start : reachable cap midgame [] fresh
   | Commit log p batch : reachable cap midgame log p -> reachable cap midgame (publish log batch) p
-  | Checkpoint log p w : reachable cap midgame log p -> cap = true -> reachable cap midgame (seal log w) p
+  | Checkpoint log p w : reachable cap midgame log p -> cap = true -> (0 < length log \/ midgame = true) ->
+      reachable cap midgame (seal log w) p
   | Resume log p : reachable cap midgame log p -> reachable cap midgame log (waiting p (length log))
   | Deliver log p i e : reachable cap midgame log p -> nth_error log i = Some e ->
       reachable cap midgame log (snd (receive cap midgame p i e)).
@@ -298,7 +301,7 @@ Section Delivery.
   Theorem reachable_prefix cap midgame log p :
     reachable cap midgame log p -> checkpoints log /\ aligned log p.
   Proof.
-    induction 1 as [|l r batch _ [Hl Hr]|l r w _ [Hl Hr] Hcap|l r _ [Hl Hr]|l r i e _ [Hl Hr] He].
+    induction 1 as [|l r batch _ [Hl Hr]|l r w _ [Hl Hr] Hcap Hfirst|l r _ [Hl Hr]|l r i e _ [Hl Hr] He].
     - split.
       + intros [|i] w k v; discriminate.
       + split; [reflexivity|]. split; [reflexivity|]. intros i w; discriminate.
@@ -308,72 +311,66 @@ Section Delivery.
     - split; [exact Hl|now apply receive_aligned].
   Qed.
 
-  Definition supported cap e := match e with Message _ _ => True | Snapshot _ _ _ => cap = true end.
+  Definition supported cap midgame e := match e with Message _ _ => True
+    | Snapshot _ k _ => cap = true /\ (0 < k \/ midgame = true) end.
 
-  Lemma contiguous_accept log cap p e :
+  Lemma contiguous_accept log cap midgame p e :
     checkpoints log -> aligned log p -> nth_error log (applied p) = Some e ->
-    supported cap e -> (applied p = 0 -> recovery p <> None) ->
-    exists next, receive cap false p (applied p) e = (Applied, next) /\ applied next = S (applied p).
+    supported cap midgame e ->
+    exists next, receive cap midgame p (applied p) e = (Applied, next) /\ applied next = S (applied p).
   Proof.
-    intros Hlog Hp He Hcap Hz. unfold receive. rewrite Nat.ltb_irrefl, Nat.eqb_refl.
+    intros Hlog Hp He Hcap. unfold receive. rewrite Nat.ltb_irrefl, Nat.eqb_refl.
     destruct e as [w body|w k v]; [eexists; split; reflexivity|].
     destruct (Hlog _ _ _ _ He) as [-> Himage].
-    change (cap = true) in Hcap. subst cap. rewrite Nat.eqb_refl.
-    assert (Hallowed : (0 <? applied p) || false ||
-                    match recovery p with Some _ => true | None => false end = true).
-    { destruct (applied p) eqn:Hpos; [|reflexivity].
-      destruct (recovery p); [reflexivity|]. exfalso. now apply Hz. }
+    destruct Hcap as [-> Hfirst]. rewrite Nat.eqb_refl.
+    assert (Hallowed : (0 <? applied p) || midgame = true).
+    { apply orb_true_iff. rewrite Nat.ltb_lt. exact Hfirst. }
     rewrite Hallowed. destruct (applied p =? 0); [eexists; split; reflexivity|].
     destruct (view_eq (visible p) v) as [Heq|Hne]; [eexists; split; reflexivity|].
     exfalso. apply Hne. rewrite Himage. exact (proj1 (proj2 Hp)).
   Qed.
 
   (* 再送の各フレームを実際の receive に渡す。途中で拒否や gap があれば失敗。 *)
-  Fixpoint playback cap p i (frames : list entry) : option peer :=
+  Fixpoint playback cap midgame p i (frames : list entry) : option peer :=
     match frames with
     | [] => Some p
-    | e :: tail => match receive cap false p i e with
-                   | (Applied, next) => playback cap next (S i) tail
+    | e :: tail => match receive cap midgame p i e with
+                   | (Applied, next) => playback cap midgame next (S i) tail
                    | _ => None
                    end
     end.
 
-  Lemma playback_prefix log cap frames p :
-    checkpoints log -> aligned log p -> (applied p = 0 -> recovery p <> None) ->
-    Forall (supported cap) frames ->
+  Lemma playback_prefix log cap midgame frames p :
+    checkpoints log -> aligned log p -> Forall (supported cap midgame) frames ->
     (forall j e, nth_error frames j = Some e -> nth_error log (applied p + j) = Some e) ->
-    exists next, playback cap p (applied p) frames = Some next /\
+    exists next, playback cap midgame p (applied p) frames = Some next /\
                  applied next = applied p + length frames /\ aligned log next.
   Proof.
-    intros Hlog. revert p. induction frames as [|e tail IH]; intros p Hp Hz Hcap Hframes.
+    intros Hlog. revert p. induction frames as [|e tail IH]; intros p Hp Hcap Hframes.
     - exists p. cbn. rewrite Nat.add_0_r. auto.
     - inversion Hcap as [|? ? HeCap HtailCap]; subst.
       pose proof (Hframes 0 e eq_refl) as He. rewrite Nat.add_0_r in He.
-      destruct (contiguous_accept _ _ _ _ Hlog Hp He HeCap Hz) as (p' & Hrecv & Hpos).
-      pose proof (receive_aligned _ _ cap false _ _ Hlog Hp He) as Hnext.
+      destruct (contiguous_accept _ _ _ _ _ Hlog Hp He HeCap) as (p' & Hrecv & Hpos).
+      pose proof (receive_aligned _ _ cap midgame _ _ Hlog Hp He) as Hnext.
       rewrite Hrecv in Hnext. cbn [snd] in Hnext.
-      destruct (IH p' Hnext) as (next & Hplay & Hlength & Haligned).
-      + lia.
-      + exact HtailCap.
+      destruct (IH p' Hnext HtailCap) as (next & Hplay & Hlength & Haligned).
       + intros j frame Hframe. rewrite Hpos. replace (S (applied p) + j) with (applied p + S j) by lia.
         apply Hframes. exact Hframe.
       + exists next. cbn [playback]. rewrite Hrecv, <- Hpos. split; [exact Hplay|].
         split; [cbn; lia|exact Haligned].
   Qed.
 
-  Theorem replay_converges log cap p through :
+  Theorem replay_converges log cap midgame p through :
     checkpoints log -> aligned log p -> applied p <= through -> through <= length log ->
-    Forall (supported cap) (replay log (applied p) through) ->
-    exists next, playback cap (waiting p through) (applied p) (replay log (applied p) through) = Some next /\
+    Forall (supported cap midgame) (replay log (applied p) through) ->
+    exists next, playback cap midgame (waiting p through) (applied p) (replay log (applied p) through) = Some next /\
                  applied next = through /\ visible next = state_at log through.
   Proof.
     intros Hlog Hp Hlast Hhead Hcap.
     destruct (replay_interval log (applied p) through Hhead) as [Hlen Hwire].
-    destruct (playback_prefix log cap (replay log (applied p) through)
-                (waiting p through) Hlog (aligned_wait _ _ _ Hp))
+    destruct (playback_prefix log cap midgame (replay log (applied p) through)
+                (waiting p through) Hlog (aligned_wait _ _ _ Hp) Hcap)
       as (next & Hplay & Hpos & Hnext).
-    - discriminate.
-    - exact Hcap.
     - intros j e He. change (nth_error log (applied p + j) = Some e).
       rewrite <- Hwire; [exact He|]. rewrite <- Hlen. apply nth_error_Some. congruence.
     - exists next. split; [exact Hplay|]. cbn [waiting applied] in Hpos. rewrite Hlen in Hpos.
@@ -382,16 +379,16 @@ Section Delivery.
 
   Theorem reachable_resume cap midgame log p through :
     reachable cap midgame log p -> applied p <= through -> through <= length log ->
-    exists next, playback cap (waiting p through) (applied p) (replay log (applied p) through) = Some next /\
+    exists next, playback cap midgame (waiting p through) (applied p) (replay log (applied p) through) = Some next /\
                  applied next = through /\ visible next = state_at log through.
   Proof.
     intros Hreach Hpos Hhead. destruct (reachable_prefix _ _ _ _ Hreach) as [Hlog Hp].
     apply replay_converges; try assumption.
-    assert (Hsupported : Forall (supported cap) log).
+    assert (Hsupported : Forall (supported cap midgame) log).
     { clear Hlog Hp Hhead Hpos through. induction Hreach; try assumption.
       - constructor.
       - apply Forall_app. split; [assumption|]. apply Forall_map, Forall_forall. intros [w body] _. exact I.
-      - apply Forall_app. split; [assumption|]. constructor; [assumption|constructor]. }
+      - apply Forall_app. split; [assumption|]. constructor; [split; assumption|constructor]. }
     apply Forall_forall. intros e Hin. apply (proj1 (Forall_forall _ _) Hsupported).
     apply In_nth_error in Hin as [j He]. apply nth_error_In with (applied p + j).
     destruct (replay_interval log (applied p) through Hhead) as [Hlen Hwire].

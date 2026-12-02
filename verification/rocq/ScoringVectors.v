@@ -27,15 +27,47 @@ Definition situation_from input state :=
           (negb (String.eqb robbery "")) (String.eqb robbery "ankan") visible hidden)
   else None.
 
+(** 捨て牌のうち、最終手牌の待ちからフリテンを確定できるものを調べる。
+    自分の河は常に対象。リーチ成立後は合法な暗槓でも待ちの集合が変わらない。
+    他家の以前の打牌で和了していれば局は既に終了している。 *)
+Fixpoint discarded_wait (actor : nat) (waits : list nat) (accepted : bool) (events : list json) : option bool :=
+  match events with
+  | [] => Some false
+  | e :: rest =>
+      let* typ := word "type" e in let* s := natural "actor" e in
+      let own := Nat.eqb s actor in
+      let* later := discarded_wait actor waits (accepted || (own && String.eqb typ "reach_accepted")) rest in
+      if String.eqb typ "dahai" && (own || accepted) then
+        let* pai := field "pai" e in let* t := read_tile pai in Some (has waits (kind t) || later)
+      else Some later
+  end.
+
+Definition furiten_ok c h state :=
+  let* declared := setting "furiten" state in let* pre := field "pre_state" state in
+  let* accepted := setting "reach_accepted" pre in let* es := items "events" state in
+  (* 最後の原因牌は見逃しではない。空の投影は過去の見逃しがなかった証拠ではない。 *)
+  let* known := match removelast es with [] => Some false
+                | prior => discarded_wait (winner c) (hand_waits h) accepted prior end in
+  Some ((negb known || declared) && (negb declared || tsumo c)).
+
 Record win := Win {
   actor : nat; from_seat : nat; win_tile : tile;
   yakus : list (string * nat * string); bonuses : awards;
   win_fu : nat; win_han : nat; base_points : N; points : N
 }.
 
-Definition evaluate_win r input state :=
+Definition hand_context input state :=
   let* c := situation_from input state in let* raw := field "hand" input in
-  let* h := read_hand (Some (winner c)) raw in let* v := score r c h in
+  let* h := read_hand (Some (winner c)) raw in Some (c, h).
+
+Definition fixture_furiten_ok fixture :=
+  let* input := field "input" fixture in let* state := field "state" fixture in
+  let* ctx := hand_context input state in furiten_ok (fst ctx) (snd ctx) state.
+
+Definition evaluate_win r input state :=
+  let* ctx := hand_context input state in let '(c,h) := ctx in let* ok := furiten_ok c h state in
+  if negb ok then None else
+  let* v := score r c h in
   let unit := if Nat.eqb (multiplier v) 0 then "han" else "yakuman" in
   Some (Win (winner c) (target c) (winning c) (map (fun p => (fst p, snd p, unit)) (roles v))
             (bonus v) (fu v) (han v) (basic v) (hand_points v)).

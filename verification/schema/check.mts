@@ -42,6 +42,33 @@ function checkIdentity(value: unknown, manifest: VectorManifest, where: string):
   for (const child of Object.values(value)) checkIdentity(child, manifest, where);
 }
 
+// Schema で単独の記録の構造を検査した後、正準 ledger と実際の配送を照合する。
+function checkLedger(trace: Trace, where: string): void {
+  const { ledger, messages, ledger_start_seq: start = 1 } = trace;
+  assert.ok(ledger && messages, where);
+  const transactions = new Set<string>();
+  for (const [i, row] of ledger.entries()) {
+    const at = `${where}: ledger[${i}]`;
+    assert.equal(row.seq, start + i, at + ': ledger is not contiguous');
+    assert.equal(row.message.seq, row.seq, at + ': envelope seq differs');
+    assert.equal(row.message.session_id, trace.session_id, at + ': wrong session');
+    assert.equal(row.message.game_id, trace.game_id, at + ': wrong game');
+    if (row.transaction_id !== ledger[i - 1]?.transaction_id) {
+      assert.ok(!transactions.has(row.transaction_id), at + ': interleaved transaction');
+      transactions.add(row.transaction_id);
+    }
+  }
+  for (const step of messages) {
+    if (step.message.seq === undefined) continue; // 交渉・player 入力は ledger 外
+    const row: (typeof ledger)[number] | undefined = ledger[step.message.seq - start];
+    const at = `${where}: delivery of seq=${step.message.seq}`;
+    assert.ok(row, at + ': missing ledger entry');
+    assert.equal(step.wire, row.wire, at + ': wire differs from ledger');
+    if (step.transaction_id !== undefined) assert.equal(step.transaction_id, row.transaction_id, at);
+    if (step.operation_id !== undefined) assert.equal(step.operation_id, row.operation_id, at);
+  }
+}
+
 export function checkSchemas(release: Release, manifest: VectorManifest,
   vectors: Record<string, ProtocolCase>, scoring: ScoringData): number {
   const ajv = new Ajv2020({ strict: false });
@@ -77,6 +104,9 @@ export function checkSchemas(release: Release, manifest: VectorManifest,
     for (const m of negatives) {
       if (item.schema_negative) check(protocol + 'message', m, name, false);
       if (!m.trace) continue;
+      if (m.trace.trace_type === 'wire_direction') {
+        check(protocol + m.trace.direction + '-message', m.trace.message, name, false);
+      }
       let rejected = false;
       for (const r of requests(m.trace)) {
         checked++;
@@ -91,7 +121,28 @@ export function checkSchemas(release: Release, manifest: VectorManifest,
       checked++;
       if (!payload(r)) throw new Error(name + ': ' + ajv.errorsText(payload.errors));
     }
-    if (trace.trace_type === 'session') check(protocol + 'stateful-trace', trace, name);
+    if (trace.trace_type === 'negotiation') {
+      const { hello, join, welcome } = trace;
+      check(protocol + 'hello', hello, name);
+      check(protocol + 'join', join, name);
+      check(protocol + 'welcome', welcome, name);
+      assert.ok(hello && join && welcome, name);
+      assert.equal(welcome.resumed, Object.hasOwn(join, 'resume'), name + ': resumed differs from join');
+      const [host, player] = [hello, join].map(({ capabilities: { required, optional } }) => {
+        const offered = new Set([...required, ...optional]);
+        assert.equal(offered.size, required.length + optional.length, name + ': repeated capability');
+        return offered;
+      });
+      const enabled = [...host].filter(c => player.has(c) && (join.mode === 'play' || c !== 'resume')).sort();
+      assert.ok([...hello.capabilities.required, ...join.capabilities.required].every(c => enabled.includes(c)),
+        name + ': required capability not enabled');
+      assert.deepEqual(welcome.capabilities, enabled, name + ': capability selection differs from offers');
+    }
+    if (trace.trace_type === 'wire_direction') check(protocol + trace.direction + '-message', trace.message, name);
+    if (trace.trace_type === 'session') {
+      check(protocol + 'stateful-trace', trace, name);
+      checkLedger(trace, name);
+    }
     if (trace.operation === 'legal_actions') {
       assert.ok(Array.isArray(trace.expected), name);
       for (const a of trace.expected) check(protocol + 'action#/$defs/actionObject', a, name);

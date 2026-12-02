@@ -49,3 +49,11 @@ for (const fixture of scoring.fixtures) {
   console.log('Proof. vm_compute. repeat split; reflexivity. Qed.');
 }
 console.error('Rocq scoring cases: ' + scoring.fixtures.length);
+
+// 既知のフリテンと、furiten=false でも履歴から確定する見逃し。
+for (const id of ['N06_ron_furiten', 'N42_missed_riichi_wait']) {
+  const fixture = scoring.negative_fixtures.find(f => f.id === id);
+  if (!fixture) throw new Error('Missing furiten fixture: ' + id);
+  console.log('Example ' + id + ' : fixture_furiten_ok ' + term(fixture) + ' = Some false.');
+  console.log('Proof. vm_compute. reflexivity. Qed.');
+}

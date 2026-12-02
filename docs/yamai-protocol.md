@@ -159,7 +159,7 @@ hostは、`welcome` より後に送信する全てのenveloped host message（`e
 
 resume の ledger source は、対象 session に紐づく不変の host message ledger である。live の現在状態、別 transport の送信バッファ、Player が保存した表示状態を source としてはならない（MUST NOT）。replayは一つのtarget gameの記録済みeventを、新しいsessionのseqと元記録のoriginal_seqを分けて送る。同じseq列を消費するsnapshotやerrorも送り得る。ACKを観戦・replayへ流用してはならない。snapshot は ledger prefix の正準状態を圧縮した投影であり、snapshot の後に ledger の同じ seq を再生成してはならない。必要なledger区間がない場合も正準状態を保持しsnapshotが有効なら第13節の置換を使える。どちらも提供できなければresume_unavailableとする。
 
-同一transaction内のmessageには同じtransaction_idを付与する（MUST）。主なtransaction境界を次に示す。requestの発行は第8.1.1節、診断は第12節に従う。
+同一 transaction の新規 ledger entry には同じ `transaction_id` を記録する（MUST）。これはホストの記録であり、wire message の member ではない。再送は新しい transaction として採番し直さず、元の entry を配送する。主なtransaction境界を次に示す。requestの発行は第8.1.1節、診断は第12節に従う。
 
 | operation | 送信順（seq順） | commit条件 |
 |---|---|---|
@@ -307,7 +307,7 @@ ID以外の交渉用文字列・配列にも、次の閉じた上限を適用す
 | 元の payload を保持している番号 | バイト列が一致すれば再適用せず終了する。異なれば payload Schema の検査に先立ち fatal `sequence_conflict` とする |
 | snapshot が置換した範囲にあり、元の payload が手元にない番号 | 第12節の第4層で後着と判定し、無応答で無視する |
 | 新しい番号が期待値と一致 | 方向別 Schema、mode/view、現在の状態に対する前後条件を検査し、適用成功後に位置を進める |
-| 新しい番号が期待値を超える | 第12節の第5層までを検査する。第13.3節で許可された snapshot は置換規則に従う。検証済みの fatal error は終了通知として扱い、適用位置を保つ。それ以外の有効なメッセージは破棄し、`expected_seq` と `received_seq` を持つ recoverable `sequence_gap` を返す。欠落した区間は未適用のままにする |
+| 新しい番号が期待値を超える | 第12節の第5層までを検査する。第13.3節で許可された snapshot は置換規則に従う。検証済みの fatal error は終了通知として扱い、適用位置を保つ。それ以外の有効なメッセージは破棄し、`expected_seq = applied_seq + 1`、`received_seq = 受信した seq` とした recoverable `sequence_gap` を返す。欠落した区間は未適用のままにする |
 
 `sequence_gap` を受信したホストは、`expected_seq` から送信済みの最新 `seq` までの全メッセージを元の番号と内容で再送しなければならない（MUST）。再送できず `snapshot` capability が有効なら、第13.3節の snapshot を送信できる（MAY）。どちらも提供できなければ fatal `resume_unavailable` で session を終了する（MUST）。再接続時の範囲は [§13.2](#132-履歴の再送による再開) に従う。
 
@@ -351,7 +351,7 @@ ID以外の交渉用文字列・配列にも、次の閉じた上限を適用す
         "1.0-draft.1"
       ],
       "hashes": {
-        "1.0-draft.1": "sha256:63b8cdfd0379d23a3e087a5a808a77682b85e7e01ff3f010dc144bbebe68e199"
+        "1.0-draft.1": "sha256:888f0acf08b408d5456cf59b1ac251298cd218713c6d0ed54c3d629db4eee16c"
       },
       "protocol_versions": {
         "1.0-draft.1": [
@@ -386,7 +386,7 @@ ID以外の交渉用文字列・配列にも、次の閉じた上限を適用す
   "seat": 0,
   "profile": "riichi-4p",
   "profile_revision": "1.0-draft.1",
-  "profile_hash": "sha256:63b8cdfd0379d23a3e087a5a808a77682b85e7e01ff3f010dc144bbebe68e199",
+  "profile_hash": "sha256:888f0acf08b408d5456cf59b1ac251298cd218713c6d0ed54c3d629db4eee16c",
   "client": {
     "name": "ExampleAI",
     "version": "2.3.0"
@@ -430,7 +430,7 @@ profile_hashは、vector manifestのprofile_hash_inputsに列挙したJSONをpro
   "view": "seat",
   "profile": "riichi-4p",
   "profile_revision": "1.0-draft.1",
-  "profile_hash": "sha256:63b8cdfd0379d23a3e087a5a808a77682b85e7e01ff3f010dc144bbebe68e199",
+  "profile_hash": "sha256:888f0acf08b408d5456cf59b1ac251298cd218713c6d0ed54c3d629db4eee16c",
   "client": {
     "name": "ExampleAI",
     "version": "2.3.0"
@@ -476,7 +476,7 @@ profile_hashは、vector manifestのprofile_hash_inputsに列挙したJSONをpro
   "view": "seat",
   "profile": "riichi-4p",
   "profile_revision": "1.0-draft.1",
-  "profile_hash": "sha256:63b8cdfd0379d23a3e087a5a808a77682b85e7e01ff3f010dc144bbebe68e199",
+  "profile_hash": "sha256:888f0acf08b408d5456cf59b1ac251298cd218713c6d0ed54c3d629db4eee16c",
   "players": [
     {
       "seat": 0,
@@ -587,7 +587,7 @@ profile_hashは、vector manifestのprofile_hash_inputsに列挙したJSONをpro
 }
 ```
 
-welcomeはseqを持たない（MUST NOT）。mode/viewとprofileの選択をjoinへ一致させ、playのseatはホストが割り当てる。resumed=falseならreplay_from_seqとreplay_through_seqを省略し、trueなら両値とresumeを必須とする。spectate/replayのgame_idはtagged targetが示すgameに一致し、recording targetならその記録に対応するgame_idとする。新規sessionの最初のenveloped host messageはseq=1とする。再開では同じsession_id/game_idを返し、from=last_seq+1からthroughまでを再送するか、第13.3節のsnapshotを送る（MUST）。
+welcomeはseqを持たない（MUST NOT）。`resumed` は、受理した `join` に `resume` member がある場合だけ `true`、ない場合は `false` とする（MUST）。`resume` capability の有効化は将来の再開を許すもので、それだけで今回の join を再開にはしない。mode/viewとprofileの選択をjoinへ一致させ、playのseatはホストが割り当てる。resumed=falseならreplay_from_seqとreplay_through_seqを省略し、trueなら両値とresumeを必須とする。spectate/replayのgame_idはtagged targetが示すgameに一致し、recording targetならその記録に対応するgame_idとする。新規sessionの最初のenveloped host messageはseq=1とする。再開では同じsession_id/game_idを返し、from=last_seq+1からthroughまでを再送するか、第13.3節のsnapshotを送る（MUST）。
 
 `play` mode で `resume` capability が有効な場合、ホストは `welcome.resume.token` に毎回新しい値を発行する（MUST）。機能が無効な場合と `spectate` / `replay` では `welcome.resume` を含めてはならない（MUST NOT）。`expires_in_ms` は `welcome` の送信キュー記録完了（成功確定）からの有効期間である。
 
@@ -610,8 +610,8 @@ welcomeのplayersはseat 0～3の順に並べる。新規playとreplayのwelcome
 1. frame・JSONの検査を行う。
 2. [join-proposal Schema](../schemas/protocol/1.0-draft.1/negotiation/join-proposal.schema.json)で型、必須member、mode/view/target、重複などを検査する。この段階ではversion/profile/revisionの選択値をconst一致で拒否しない。構造違反はinvalid_messageとする。
 3. 広告済みかつ対応するversionがなければunsupported_version、profileがなければunsupported_profile、revision/hashの組が異なればprofile_mismatchとし、その後に提供しないmode/viewをunsupported_viewとする。
-4. required capabilityとmode制約を確認し、満たせなければunsupported_capabilityとする。途中観戦に必須のsnapshotも、この段階で検査する。その後でprofileの受信下限を検査し、満たせなければunsupported_limitとする。両方を満たさない場合はunsupported_capabilityを優先する。
-5. 新規playでは第6.2節に従い、明示seatまたは最小空席を割り当てられることを検査する。空席がない場合と明示seatが使用中の場合は `resource_limit` とする。観戦・replayではtarget、resumeでは既存sessionの資格と復旧範囲を検査し、取得不能・失効・保持不能は `resume_unavailable` とする。
+4. required capabilityとmode制約を確認し、満たせなければunsupported_capabilityとする。途中観戦に必須のsnapshotも、この段階で検査する。`join.resume` の存在だけを required capability の指定とみなしてはならない。その後で両 endpoint の profile の受信下限を検査し、満たせなければunsupported_limitとする。両方を満たさない場合はunsupported_capabilityを優先する。
+5. 新規playでは第6.2節に従い、明示seatまたは最小空席を割り当てられることを検査する。空席がない場合と明示seatが使用中の場合は `resource_limit` とする。観戦・replayではtarget、再開では `resume` が実際に有効であること、既存sessionの資格と復旧範囲を検査する。対象を取得できない場合、または再開機能が無効、資格が失効済み、復旧範囲を提供できないなど再開条件を満たさない場合は `resume_unavailable` とする。
 6. 有効なwelcomeを構築する。クライアントはwelcomeの構造・選択の一致を確認し、不一致はfatal invalid_message、構造が有効でも未対応のルール値はfatal unsupported_rulesで拒否する。
 
 受理されたjoinは通常のjoin Schemaにも適合する。message Schemaのconst制約だけを先に適用し、版不一致を一律invalid_messageにしてはならない（MUST NOT）。welcomeはホストの確定結果であり、クライアントの受信・承認を通知する追加ACKは存在しない。
@@ -835,7 +835,7 @@ chi/ponの複合打牌では `tsumogiri:false` とする。喰い替えは、鳴
 |---|---|---|
 | `start_game` | `players`, `rules`, `scores` | ゲーム開始。`welcome` と同値なゲーム情報を記録用に含む |
 | `start_kyoku` | `bakaze`, `kyoku`, `honba`, `kyotaku`, `oya`, `extension_round`, `dora_marker`, `scores`, `hands` | 局開始 |
-| `tsumo` | `actor`, `pai` | ツモ。非行動者の view では `pai:null` |
+| `tsumo` | `actor`, `pai` | ツモ。`full` replay と actor の座席 view は牌、他の座席 view と `public` は `null`（§11） |
 | `dahai` | `actor`, `pai`, `tsumogiri` | 打牌 |
 | `chi` | `actor`, `target`, `pai`, `consumed[2]` | チー成立 |
 | `pon` | `actor`, `target`, `pai`, `consumed[2]` | ポン成立 |
@@ -948,9 +948,9 @@ chi/ponの複合打牌では `tsumogiri:false` とする。喰い替えは、鳴
     0
   ],
   "scores": [
-    38000,
+    37000,
     27000,
-    10000,
+    11000,
     25000
   ],
   "next": {
@@ -964,6 +964,8 @@ chi/ponの複合打牌では `tsumogiri:false` とする。喰い替えは、鳴
   }
 }
 ```
+
+この例の精算直前は座席0のリーチ供託が1本あり、点数は `[24000,25000,25000,25000]` である。放銃者の座席2は座席0に12,000点、座席1に2,000点を支払う。座席0の残りの受取額1,000点は卓上の供託であり、座席2からは引かない。
 
 流局の表現例を次に示す。
 
@@ -1374,7 +1376,7 @@ state.pre_stateは採点に関連するイベント投影の前の完全な状�
 
 この投影から、live wall、槓数、pending kan、リーチ成立、宣言時の第一巡資格、一発、最終牌、供託控除とscoresを更新し、stateの値と一致させる（MUST）。非空の和了用投影は、和了牌の原因となった自摸・打牌・槓宣言で終わり、actor/target/paiも和了入力と一致しなければならない。first_turnの自摸は親からの順にlive wall残69、68、67、66の第一自摸を表す。海底/河底の投影は残1から0への通常自摸を含む。
 
-furitenは行動選択・全捨て牌履歴・現在の待ち集合も必要とするため、当該event投影では更新せず、最終stateの明示的な入力とする。pre_stateには含めない。牌の所有・合法手・フリテン状態遷移そのものはYAMAI 仕様書の状態vectorで検査する。状態を変える投影が不要な牌姿・配分fixtureはeventsを空配列とし、必要な事実をpre_stateとstateへ同じ値で固定できる。これは完全なwireログの省略値を推測する許可ではない。
+`furiten` は最終 state の明示的な入力とし、pre_state には含めない。投影にない行動や捨て牌を推測してはならないが、投影から確定するフリテンを `false` で打ち消してもならない（MUST NOT）。例えば自分の河に現在の形の待ちがある場合、または自分のリーチ成立後、和了の原因 event **より前**に他家がその待ちを打牌して局が続いた場合である。合法なリーチ後の暗槓でも待ちの牌種集合は変わらない。最後の原因牌自体は見逃しに数えない。`furiten:true` のロンまたは投影と矛盾する値は `invalid_context` とし、フリテンだけを理由にツモを拒否しない。牌の所有・合法手・フリテン状態遷移そのものはYAMAI 仕様書の状態vectorで検査する。状態を変える投影が不要な牌姿・配分fixtureはeventsを空配列とし、必要な事実をpre_stateとstateへ同じ値で固定できる。これは完全なwireログの省略値を推測する許可ではない。
 
 投影が空でも、明示した局面値同士の矛盾は許可しない（MUST NOT）。和了入力の `first_turn:true` は全seatの `kan_counts` が0であること、`rinshan:true` は `ippatsu:false` であることを必要とする。前状態と最終状態へ同じ矛盾値を書いて一致させても `invalid_context` とする。通常の第一自摸、リーチ後の合法な暗槓による一発なしの嶺上和了、および未成立の槓宣言への槍槓を混同しない。
 
@@ -1488,10 +1490,9 @@ request の lifecycle は `OPEN`（入力受付中）、`SELECTED`（選択と�
 
 requestの並行性はtransportの並行workerではなく、hostの単一state machineが決める。hostは次の順序でrequestを発行しなければならない（MUST）。DETACHED seatの内部requestに限り、第8.1.2節の準備・内部終端記録をそのseatのwire ledger/queue記録の代わりに用いる。
 
-1. 原因eventの適用後、全request ID、candidate、defaultおよびgroup descriptorを生成し、active requestへ予約する。
+1. 原因eventの適用後、全request ID、candidate、defaultを生成し、active requestとして予約する。group では同じ `decision_group_id`、`decision_group_members`（seat と request ID の対応）、`decision_group_deadline_ms`、`decision_group_close` を全 member の payload に設定する。descriptor の配列順に意味はないが、監査用の正準順は seat 昇順とする。
 2. 同一groupのrequestを `seat` の昇順（同一seatは不可）で並べ、各送信先sessionのledgerへ、そのsessionの次のseqを予約する。他のtransactionのmessageをgroup memberの間へ挿入してはならない（MUST NOT）。
 3. 各requestのpayloadを一度だけwire bytesへ確定し、ledgerへ登録してから送信キューへ渡す。最後のmember payloadを送信キューへ渡し終えた後のhost単調時計の最初の時点を `group_start` とする。
-4. 全memberへ同じ `decision_group_members`、`decision_group_deadline_ms` および `decision_group_close` を設定する。descriptorの配列順は意味を持たないが、正準化・監査時はseat昇順とする。
 
 group memberごとの送信開始時刻や送信完了時刻はelapsedの起点ではない。全member payloadを送信キューへ渡し終えた直後の最初のmonotonic instantだけを `group_start` とし、全memberの `issued_at`、個別 `elapsed_ms`、`D_i` をこの起点から計算する。単独requestだけはそのpayloadを送信キューへ渡し終えた直後を `group_start=issued_at` とする。
 
@@ -1504,7 +1505,7 @@ D_i = group_start + rules.time_control.grace_ms + timeout_ms_i + time_bank_ms_i
 D_G = group_start + decision_group_deadline_ms
 ```
 
-groupの `D_G` は全 `D_i` 以上でなければならない（MUST）。時計の開始前に受信したactionは、group発行transactionが完了するまでbufferしてよく（MAY）、そのactionのstate変更・bank消費・ack発行を開始前に行ってはならない。`group_start` でbuffered actionをstate-machine lockへ投入し、そこでのeffective arrival ticketを割り当てる。D_i以上の時刻に入力処理へ登録したactionは、そのrequestの候補にならない。`D_i` に到達したrequestは既定候補へ移行し、groupが他memberを待っていても後からactionで置換してはならない（MUST NOT）。
+groupの `D_G` は全 `D_i` 以上でなければならない（MUST）。発行中の member 宛てに時計の開始前に届いた正しい action は、group 発行の完了まで保留し、早着だけを理由に破棄してはならない（MUST NOT）。その action の状態変更・bank 消費・ACK 発行を開始前に行わない。`group_start` でbuffered actionをstate-machine lockへ投入し、そこでのeffective arrival ticketを割り当てる。D_i以上の時刻に入力処理へ登録したactionは、そのrequestの候補にならない。`D_i` に到達したrequestは既定候補へ移行し、groupが他memberを待っていても後からactionで置換してはならない（MUST NOT）。
 
 hostはaction入力とtimerを一つの順序で処理する。候補を新規選択できるのは、切り捨て前の受信・構文検証・入力登録時刻が個別deadlineより厳密に前の場合だけである。deadlineと同時刻なら常にtimeoutを優先し、arrival_ticketやworkerの順序で逆転させない（MUST）。
 
@@ -1656,7 +1657,7 @@ JSON 構文違反、message Schema 違反または `session_id` 不一致は、�
 | `accepted` | 選択が採用された | 後続 event で適用 |
 | `passed` | プレイヤーが明示的に `none` を選んだ | 自席の打牌・副露・和了 event は発生しない。ロンの見逃しに伴うフリテンは [§7.3.3](#733-フリテンと見逃し) に従う |
 | `superseded` | 選んだ合法候補が優先順位により不採用、または三家和で全員のロンが不採用 | 自席の候補は適用しない。ホストが確定した結果は後続 event で反映 |
-| `defaulted` | 期限到達または `invalid_action_policy == default` による既定選択 | `none` なら変更なし、打牌なら後続eventで適用 |
+| `defaulted` | 期限到達または `invalid_action_policy == default` による既定選択 | `none` は自席の行動 event を生じないが、見逃しなら §7.3.3 のフリテンを適用する。自摸切りは後続 event で適用する |
 | `stale` | request の取消し、または自動選択・取消し後の後着 action への通知 | 取消しなら要求を終端化する。後着通知なら元の終端結果を保つ。どちらも候補を対局状態へ適用しない |
 | `rejected` | `OPEN` requestに存在しない `action_id` | 非終端。`reject` policyでは recoverable `invalid_action` errorを伴い元requestを維持。`chombo` policyでは第8.5節の取消しへ進む。`default` policyではこのACKを送らず既定選択を固定する |
 
@@ -1929,7 +1930,7 @@ action固有memberのSchema違反には上記の限定的なrecoverable `invalid
 
 交渉前のerrorはfatalだけを許可し、request/actionやseqの競合を報告しない。交渉後の`invalid_action`、`request_conflict`、`resume_unavailable`はHost→Player、`sequence_gap`、`sequence_conflict`、`unsupported_rules`はPlayer→Hostとする。invalid_frame、invalid_json、unsupported_frame、invalid_message、resource_limit、internal_errorは状況に従ってどちらも送れる（MUST）。方向別のSchemaで検査し、Playerから送るinvalid_messageは常にfatalとする。未知のerror codeはinvalid_messageとして拒否する。
 
-`sequence_gap` には正の `expected_seq` と、それより大きい `received_seq` を必須とし、これら二つのmemberを他のerrorへ含めてはならない（MUST NOT）。`request_id` はrequestに関連する任意のerrorで使用できる診断memberであり、`request_conflict` 専用ではない。`action_id` は `invalid_action`、`invalid_message`、`request_conflict` に限り、診断対象のaction IDがIDのSchemaに適合する場合に含めてよい（MAY）。欠落または不正なaction IDを推測・補正して含めてはならず、これら以外のcodeに `action_id` を含めてはならない（MUST NOT）。`request_conflict` には `request_id` と `action_id` を必須とし、元の終端状態を既に確定している場合だけ `original_status` を付ける。`original_status` を他のerrorへ含めてはならない（MUST NOT）。
+`sequence_gap` には正の `expected_seq` と、それより大きい `received_seq` を必須とし、これら二つのmemberを他のerrorへ含めてはならない（MUST NOT）。`request_id` はrequestに関連する任意のerrorで使用できる診断memberであり、`request_conflict` 専用ではない。`action_id` は `invalid_action`、`invalid_message`、`request_conflict` に限り、診断対象のaction IDがIDのSchemaに適合する場合に含めてよい（MAY）。欠落または不正なaction IDを推測・補正して含めてはならず、これら以外のcodeに `action_id` を含めてはならない（MUST NOT）。`request_conflict` には `request_id` と `action_id` を必須とし、明示選択の終端状態を既に確定している場合だけ、その `accepted`、`passed` または `superseded` を `original_status` に入れる（MUST）。自動選択・取消し後の後着には conflict ではなく §9.2 の `stale` を用いる。`original_status` を他のerrorへ含めてはならない（MUST NOT）。
 
 applicationの検査は、frame/JSON、envelopeの型と現在のversion/session/game ID、保持済みseqのbyte同一性、方向別Schema、seqの連続性、現在状態の意味検査の順とする（MUST）。欠落中の未来messageへ現在状態の遷移を先に適用しない。不正messageの一部を適用してからerrorを返してはならない（MUST NOT）。errorのenvelopeには確立済みsessionのIDを使い、不正入力のIDを反射しない。
 
@@ -2310,12 +2311,13 @@ snapshot は、一つの原子的なホスト状態をその session の view �
 
 `replaces_through_seq` はsnapshotを最初に固定した時点で当該sessionに割当て済みの最大seq、snapshot.seqはその値+1とする（MUST）。ホストがsnapshotを新しく生成できるのは、交渉済みsnapshotによるresume/gap回復、または第11節の観戦初期化だけである。それ以外の理由でsnapshotを生成してはならない（MUST NOT）。
 
-受信者はsnapshot capability、Schema、状態・view・置換関係を検査した後、次の二つを区別する（MUST）。
+受信済み番号の再送と衝突は第5・12節に従う。新しい番号の snapshot は、交渉済みの capability、Schema、状態・view・置換関係を検査し、次の条件で受理する（MUST）。
 
-- game開始済みで `snapshot.seq == applied_seq + 1` なら通常の連続したledger entryとして適用する。replaces_through_seqはapplied_seqと等しく、今回のreplay_through_seqやreceived_seqを覆う必要はない。連続再送だけで既に回復待ちを終えた場合も、同じ再送範囲の後続snapshotを受理する。game開始前のsnapshotにはresume/gap回復または観戦初期化の許可が必要である。履歴中のentryと新規生成の理由はwireだけでは区別できないため、生成理由の制限はホストのledger監査で検査する。
-- `snapshot.seq > applied_seq + 1` ならresume/gap回復の許可がある場合だけ欠落範囲を置換する。replaces_through_seqはapplied_seq以上、resumeではwelcome.replay_through_seq以上、gap回復ではreceived_seq以上でなければならない。未要求のseq飛越しは禁止する。
+- **初期化**（`applied_seq=0, seq=1`）：第11節の途中観戦の初期 snapshot（その再送を含む）に限る。`replaces_through_seq=0` では `start_game` を置換できない。`play` / `replay` のホストはこの番号に snapshot を記録せず、受信者は resume/gap 回復中でも fatal `invalid_message` として拒否する（MUST）。
+- **開始済みの連続した entry**（`seq=applied_seq+1`）：`replaces_through_seq` は `applied_seq` と等しく、今回の `replay_through_seq` や `received_seq` を覆う必要はない。既に回復待ちを終えていても、元の履歴中の連続した snapshot は受理する。生成理由は wire だけでは判別できないため、ホストの ledger で監査する。
+- **欠落範囲の置換**（`seq > applied_seq+1`）：resume/gap 回復の許可がある場合に限る。これは `applied_seq=0` から、元の初期化 entry を含む欠落範囲を覆う場合にも使える。例えば `play` の `through=1` に対しては `seq=2, replaces_through_seq=1` の有効な snapshot で初期状態を復元できる。replaces_through_seqはapplied_seq以上、resumeではwelcome.replay_through_seq以上、gap回復ではreceived_seq以上でなければならない。未要求のseq飛越しは禁止する。
 
-連続したsnapshotは受信済みprefixのcheckpointであり、対局状態を変更するeventの代用ではない。受信者は、game_phase、scores、供託、次局座標、手牌・河・副露・表示牌などの確定済み局状態、原因eventとその正確なseq、発行済みの未終端request ID集合を、保持しているprefixと照合する（MUST）。replayのoriginal_seqも同じ値を保持する。手牌の表示順、consumedの多重集合の順序および状態に影響しない拡張注釈だけの違いは許可する。局間から局内への移動、終局への移動、別requestへの再発行、点数総和を保存したseat間の移動も、対応するevent/requestを欠く連続snapshotでは不正である（MUST NOT）。end_kyokuから必須end_gameまでの間にもsnapshotを挿入しない。
+開始済みの連続したsnapshotは受信済みprefixのcheckpointであり、対局状態を変更するeventの代用ではない。受信者は、game_phase、scores、供託、次局座標、手牌・河・副露・表示牌などの確定済み局状態、原因eventとその正確なseq、発行済みの未終端request ID集合を、保持しているprefixと照合する（MUST）。replayのoriginal_seqも同じ値を保持する。手牌の表示順、consumedの多重集合の順序および状態に影響しない拡張注釈だけの違いは許可する。局間から局内への移動、終局への移動、別requestへの再発行、点数総和を保存したseat間の移動も、対応するevent/requestを欠く連続snapshotでは不正である（MUST NOT）。end_kyokuから必須end_gameまでの間にもsnapshotを挿入しない。
 
 ACK前に固定されたselection、残期間、および他家の判断のresolvingへの進行は、eventを増やさずにsnapshotへ反映できる。自己の見逃しフリテンは固定された選択を適用した値、共有time bankはそのselectionの計時値と照合し、選択固定がなければ従前の値を保持する（MUST）。requestの元のID・候補・予算や、既に固定したselectionを変更する許可ではない。既にend_gameまたはended snapshotを適用済みの場合は、seqを飛び越える回復snapshotでも最終点数・供託・順位・持ち時間を変更してはならない（MUST NOT）。終局後に許可される診断と回復messageには、これらを変更する権限がない。
 
@@ -2486,7 +2488,7 @@ Protocol Version は message Schema と参照先、および交渉入力を検�
 20. 複数ロンの本場・供託配分と責任払いの端数
 21. bankruptcy、連荘、アガリ止め、延長の評価順
 22. play、spectate、replayのseat・request制約・visibility、自席以外へのrequestの欠番より先の拒否、観戦開始時点に応じたseq=1の初期化とwelcomeの点数照合
-23. `riichi-4p` の全役・符・点数および支払のtest vector。event投影を省略する採点入力の第一巡・一発・嶺上・槓数、通常流局の完全手牌と槓数の整合
+23. `riichi-4p` の全役・符・点数および支払のtest vector。採点用 event 投影から確定する見逃し、投影を省略する採点入力の第一巡・一発・嶺上・槓数、通常流局の完全手牌と槓数の整合
 24. profile revision/hash、required/optional capability、mode/view/target交渉
 25. decision groupの全member、共通deadline、close、優先順位および原子解決
 26. pao決定履歴、責任seat、chombo payments、未解決requestのterminal化

@@ -3,7 +3,7 @@
   "protocol_version": "1.0-draft.1",
   "profile": "riichi-4p",
   "profile_revision": "1.0-draft.1",
-  "profile_hash": "sha256:63b8cdfd0379d23a3e087a5a808a77682b85e7e01ff3f010dc144bbebe68e199",
+  "profile_hash": "sha256:888f0acf08b408d5456cf59b1ac251298cd218713c6d0ed54c3d629db4eee16c",
   "registry": [
     "registry/protocol/1.0-draft.1/registry.json",
     "registry/riichi-4p/1.0-draft.1/registry.json"
@@ -2626,6 +2626,18 @@
       "area": "spectate-bootstrap",
       "expect_positive": "valid",
       "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V435_resume_cannot_bootstrap_empty_prefix",
+      "area": "snapshot-bootstrap",
+      "expect_positive": "valid",
+      "expect_negative": "invalid_message"
+    },
+    {
+      "id": "V436_resume_requires_enabled_capability",
+      "area": "negotiation",
+      "expect_positive": "valid",
+      "expect_negative": "resume_unavailable"
     }
   ]
 }

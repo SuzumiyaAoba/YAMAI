@@ -11,7 +11,7 @@ nix build path:.#checks.aarch64-darwin.official-data \
           path:.#checks.aarch64-darwin.rocq-proofs --no-link --print-out-paths
 ```
 
-`official-data.log` には、21 個の JSON Schema による構造検査の件数と、7 個の入力から再計算した profile hash が残る。検査対象は manifest・registry の版と索引、本文の JSON 例、公式ベクトルのメッセージや要求、採点データの構造である。`types.log` には補助ツールの TypeScript 型検査、`tests.log` には文書生成とデータ検査のテスト結果が残る。[配布物と hash の内訳](../docs/artifacts.md)
+`official-data.log` には、21 個の JSON Schema による構造検査の件数と、7 個の入力から再計算した profile hash が残る。検査対象は manifest・registry の版と索引、本文の JSON 例、公式ベクトルの交渉・方向別メッセージ・要求、session の ledger と配送バイト列の対応、採点データの構造である。`types.log` には補助ツールの TypeScript 型検査、`tests.log` には文書生成とデータ検査のテスト結果が残る。[配布物と hash の内訳](../docs/artifacts.md)
 
 Nix を使わずに公式データを検査する場合は Node.js 22.18 以降を用意する。6 つの Quint モデルを含めて検査する場合は `nix flake check path:. --no-update-lock-file` を実行する。[Quint の検査対象と有限境界](quint/README.md)
 
@@ -29,10 +29,10 @@ node verification/schema/check.mts
 
 | 仕様 | 証明した性質 | 定理とソース |
 |---|---|---|
-| §6.2–6.4 | 成功した交渉では版・profile・revision・hash の組が提示表に存在し、双方の必須機能が有効。席を指定しない新規 play では最小空席を割り当てる | [welcome_checks、welcome_capabilities](rocq/Negotiation.v)・[allocate_first_free](rocq/Views.v) |
+| §6.2–6.4 | 成功した交渉では版・profile・revision・hash の組が提示表に存在し、双方の必須機能が有効。席を指定しない新規 play では最小空席を割り当てる | [welcome_checks、welcome_capabilities、resume_after_capabilities](rocq/Negotiation.v)・[allocate_first_free](rocq/Views.v) |
 | §8–9 | 期限ちょうど・遅延 timer は元の期限で default を固定する。明示選択は合法かつ期限前で、再入力は時計と選択を保存する。後着通知は既知のものを除き各 action ID に一度だけ予約する | [timeout_wins、reachable_selection、fixed_under_retries、stale_notifications_unique](rocq/Requests.v) |
 | §8.1–8.5 | 他家 3 席の通常解決には全員の選択が必要。ロン・鳴き・座席距離の優先関係と採否が一致する。個別期限をすべて覆う共通期限で host が timer を処理すれば解決し、一つの判断の commit は高々 1 回 | [normal_commit_requires_all、priority_agreement、deadline_progress、at_most_one_commit](rocq/Reactions.v) |
-| §3.2、§5、§13.2–13.3 | 到達状態の適用済み位置・投影・保持済みバイト列が履歴と一致。重複は再適用せず、飛び越しには回復許可と終端を覆う snapshot が必要。再接続時に回復終端を巻き戻さず、再送中の追記は固定区間を変えない | [reachable_prefix、only_recovery_can_skip、resume_frontier、replay_fixed、reachable_resume](rocq/Delivery.v) |
+| §3.2、§5、§13.2–13.3 | 到達状態の適用済み位置・投影・保持済みバイト列が履歴と一致。重複は再適用せず、飛び越しには回復許可と終端を覆う snapshot が必要。再接続時に回復終端を巻き戻さず、再送中の追記は固定区間を変えない | [reachable_prefix、initial_snapshot_mode、only_recovery_can_skip、resume_frontier、replay_fixed、reachable_resume](rocq/Delivery.v) |
 | §3.2、§8.1.2、§8.4–8.5 | 結果 event の展開へ渡す ID は採用席の確定済み request/action の組に一致する。終端 ACK は再送しても元の番号・バイト列で結果より先にあり、DETACHED 席の ledger には追記しない | [effect_uses_frozen_ids、resolved_ack_replays、transaction_replay、detached_ledger](rocq/Transactions.v) |
 | §13.1、§15.1 | 更新済み token は以後のどの再開でも復活しない。4 種の予算のいずれかを超える transaction は全体を拒否し、その session を閉じる。再開を含む履歴でも累積消費は単調 | [old_token_never_active、over_limit_atomic、reachable_accounts、cumulative_trace](rocq/Sessions.v) |
 | §11、§13.3 | 公開情報・公開手牌枚数・当該 view に開示する情報が等しい二つの局面は、手牌、自摸・配牌の last_event、自席専用状態を含めて同じ snapshot に投影される | [snapshot_noninterference](rocq/Views.v) |
@@ -46,7 +46,7 @@ node verification/schema/check.mts
 
 **採点の照合。** 採点正例 80 件では、共通ルールに各例の上書きを適用する。和了では手牌・和了牌・与えられた局面から全分解を調べ、採用席、役・bonus の ID と値、符・翻、基本点、和了点を期待値と比較する。通常流局では各席の手牌から聴牌を判定する。全例で、各席の元の点数に差額を加えた結果と、供託込みの総点数保存を照合する。[採点の投影](rocq/ScoringVectors.v)・[公式採点データ](../test-vectors/riichi-4p/1.0-draft.1/scoring.json)
 
-局面に至るイベント履歴の再生、本場・責任払いを含む個々の支払い、および採点負例 41 件の拒否理由は、実装側の適合試験で確認する。試験23は、手牌・ルール・イベントから精算まで再計算する独立の採点系を求める。[仕様書 §17](../docs/yamai-protocol.md#17-適合性)
+Rocq は和了入力の待ちと捨て牌も照合する。N06 の申告済みフリテンと N42 のリーチ後の見逃しではロンを拒否し、正例 `timing_riichi_rinshan_cancels_ippatsu` のフリテン中の嶺上ツモは許可する。局面に至るイベント履歴の完全な再生、本場・責任払いを含む個々の支払い、および採点負例 42 件の拒否理由は、実装側の適合試験で確認する。試験23は、手牌・ルール・イベントから精算まで再計算する独立の採点系を求める。[仕様書 §17](../docs/yamai-protocol.md#17-適合性)
 
 ## 適合35項目との対応
 
@@ -69,14 +69,14 @@ node verification/schema/check.mts
 | 13 | §10.2 | V211–V226/V239–V244 | 槓種ごとの公開時点、保留ドラと連続槓 |
 | 14 | §7.5、§7.6.3–7.6.8 | V14/V23/V343–V350/V359–V360/V374–V383/V389–V391/V394–V408、採点fixture・N30–N36 | 全分解からの役・符・bonus・役満・支払い、槍槓の物理在庫、役IDの重複・排他・必要面子数と牌種条件・有効ルール・公開履歴、複合役満の両立、和了牌・可視手牌・公開副露との牌種照合、公開字牌面子で確定する役の欠落禁止と小三元・小四喜の雀頭、20符・25符の双方向条件と公開面子からの符下限、槓子数と三槓子・四槓子の一致、大四喜・四暗刻ロンの倍化 |
 | 15 | §13.2/13.3 | V105–V115/V124/V432–V433 | 欠落で適用しない、有限再送、snapshot floor |
-| 16 | §13.1/13.2/13.3 | V85–V93/V135–V140/V418/V431–V433 | token の一回使用・期限・再発行禁止、失敗時の非消費、再切断後の再送終端と点数 |
+| 16 | §13.1/13.2/13.3 | V85–V93/V135–V140/V418/V431–V433/V436 | token の一回使用・期限・再発行禁止、失敗時の非消費、再切断後の再送終端と点数 |
 | 17 | §7.4/11 | V17/V104/V123/V125 | 終局後の次session、旧action無視、同点順位 |
 | 18 | §13.3 | V53–V62/V271/V351–V358/V367–V370/V384–V388/V393/V409–V410/V425–V429 | 未使用seq、手牌枚数、待ち要求、状態と残量、局間復元後の次局開始、連続prefixと同じ原因eventの欠落回復での確定状態・IDの保持、未受信requestの復元、game単位のbank非増加、元記録位置・終局結果の保持、原因eventの巻戻し・別payload・非event参照の拒否 |
 | 19 | §9/13 | V19/V55/V60/V62/V109–V110/V361–V366/V371–V373、delivery形式モデル | 固定選択・元の時計、空範囲を含む再配送、snapshotの残期間と後続selection/ACKの経過時間が逆行しないこと、rejected後も観測した経過時間を保持、個別・group時計が同じ固定時点を表しselectionがその時点以前であること |
 | 20 | §7.6.7/7.6.8 | V20、採点multiple-ron/pao fixture | 本場配分、責任役満成分、供託の別会計 |
 | 21 | §7.2 | V151–V175 | トビ・連荘・アガリ止め・延長の順序 |
-| 22 | §6.2/11 | V28/V30/V51/V78–V82/V94–V95/V143–V150/V412–V413/V415–V416/V423–V424/V434 | mode/view/target、観戦のrequest/ACK禁止、初期snapshotとwelcomeの点数一致・seq=1 |
-| 23 | §7.6 | 採点fixture・索引、N37–N41 | 全登録役、全符項目、限界点、支払いの再計算。投影省略時も第一巡と全seatの槓数、嶺上と一発、通常流局の全手牌と槓数の整合を検査 |
+| 22 | §6.2/11 | V28/V30/V51/V78–V82/V94–V95/V143–V150/V412–V413/V415–V416/V423–V424/V434–V435 | mode/view/target、観戦のrequest/ACK禁止、初期snapshotとwelcomeの点数一致・seq=1 |
+| 23 | §7.6 | 採点fixture・索引、N37–N42 | 全登録役、全符項目、限界点、支払いの再計算。投影省略時も第一巡と全seatの槓数、嶺上と一発、通常流局の全手牌と槓数の整合を検査 |
 | 24 | §6/14/19 | V63–V93/V127–V142 | revision対応表、hash、capabilityと拡張Schemaのsession分離 |
 | 25 | §8.1/8.4 | V31–V50/V52/V60/V254–V256/V430、request形式モデル | 他家3人、個別/共通期限、選択後に一度だけ競合解決 |
 | 26 | §8.5/10、§7.6.7.3/7.6.8.2 | V26/V38/V250–V253/V338–V339、pao/penalty採点fixture | 公開meld順・責任seat、chomboによる取消しと結果、0点を含む支払い |
@@ -99,6 +99,7 @@ node verification/schema/check.mts
 | 再開に使う接続 | V418 | ホストが信頼した局所接続は許可する。信頼の自己申告を含む入力は拒否し、元のトークン・期限・接続所有権を保持する。`secure_transport` と `trusted_local_transport` は検査用のホスト側入力 |
 | 未来の番号と不正な送信方向 | V419–V424 | 未来の配牌・自摸にも view を適用する。プレイヤー発の `action` に付いた `seq`・`original_seq` と、観戦・牌譜からの `action` は fatal になる。要求 ID の既知・未知や、対局中・終局後の違いも照合する |
 | 観戦開始と初期 snapshot | V434 | 開始後の参加と判明していれば `seq=1` の `start_game` を拒否する。進行状態が不明なら最初の public snapshot を受理できる |
+| 再開の許可と初期化 | V435・V436 | `play` の履歴を `seq=1` の snapshot から開始できない。`seq=1` の履歴を覆う `seq=2` の回復 snapshot は有効。必須機能と上限を満たしても `resume` が無効なら `resume_unavailable` になる |
 
 V434 の receiver trace にある `initial_snapshot` と交渉時の `context.game_started` は検査用の観測値である。新規観戦で `true` は開始後、`false` は開始前、省略は不明を表す。
 

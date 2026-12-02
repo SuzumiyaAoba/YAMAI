@@ -1,4 +1,5 @@
-// Draft.6: one peer, one decision, bounded immutable message history.
+// One play peer, one decision. Sequence numbers here count entries after
+// an already initialized game prefix, not from welcome on the wire.
 // Other group members are summarized by others_ready; the three-seat
 // priority scheduler is checked in yamai_request_liveness.qnt.
 module yamai_resume_delivery {

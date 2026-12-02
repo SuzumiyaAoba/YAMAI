@@ -80,9 +80,7 @@
           "enum": [
             "accepted",
             "passed",
-            "superseded",
-            "defaulted",
-            "stale"
+            "superseded"
           ]
         }
       },

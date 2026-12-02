@@ -16,7 +16,7 @@
       "name": "riichi-4p",
       "revision": "1.0-draft.1",
       "document": "docs/yamai-protocol.md",
-      "profile_hash": "sha256:63b8cdfd0379d23a3e087a5a808a77682b85e7e01ff3f010dc144bbebe68e199"
+      "profile_hash": "sha256:888f0acf08b408d5456cf59b1ac251298cd218713c6d0ed54c3d629db4eee16c"
     }
   ],
   "normative_documents": [

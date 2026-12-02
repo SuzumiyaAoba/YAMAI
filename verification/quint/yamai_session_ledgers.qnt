@@ -1,4 +1,4 @@
-// Draft.6 regression model: two independent session ledgers, one game.
+// Two independent session ledgers, one game.
 // The finite state space includes a rejected attempt, atomic cancellation,
 // a late stale response (including one queued before end_game), head-equal
 // resume, initial spectate, and replay 1->1.

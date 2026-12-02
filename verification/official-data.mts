@@ -28,8 +28,30 @@ export interface VectorManifest {
   cases: { id: string; expect_negative: string }[];
 }
 
+interface TraceRecord {
+  wire: string;
+  message: { seq?: number; session_id?: string; game_id?: string };
+  transaction_id?: string;
+  operation_id?: string;
+}
+
+interface CapabilityOffer {
+  required: string[];
+  optional: string[];
+}
+
 export interface Trace {
   trace_type?: string;
+  session_id?: string;
+  game_id?: string;
+  ledger_start_seq?: number;
+  ledger?: (TraceRecord & { seq: number; transaction_id: string; operation_id: string })[];
+  messages?: TraceRecord[];
+  direction?: 'host' | 'player';
+  message?: unknown;
+  hello?: { capabilities: CapabilityOffer };
+  join?: { mode: string; capabilities: CapabilityOffer; resume?: unknown };
+  welcome?: Record<string, unknown>;
   operation?: string;
   requests?: Record<string, unknown>[];
   request_lifecycles?: Trace[];

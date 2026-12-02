@@ -56,7 +56,6 @@ Section Handshake.
     forallb (enabled j) (required ad ++ client_required j) &&
     match participation_of j with
     | NewSpectator true => enabled j snapshot_cap
-    | ResumePlay _ => enabled j resume_cap
     | _ => true
     end.
   Definition assign j :=
@@ -65,7 +64,7 @@ Section Handshake.
                            | Some s => Welcome (Play s) | None => Refused ResourceLimit end
     | NewSpectator _ => if target_ok j then Welcome Spectate else Refused ResumeUnavailable
     | NewReplay v => if target_ok j then Welcome (Replay v) else Refused ResumeUnavailable
-    | ResumePlay s => if target_ok j then Welcome (Play s) else Refused ResumeUnavailable
+    | ResumePlay s => if enabled j resume_cap && target_ok j then Welcome (Play s) else Refused ResumeUnavailable
     end.
   Definition negotiate structured j :=
     if negb structured then Refused InvalidMessage
@@ -90,6 +89,26 @@ Section Handshake.
     destruct (offers_view j), (caps_ok j), (limit_ok j); try discriminate.
     apply includes_spec in Hv, Hp. apply existsb_exists in Hc.
     destruct Hc as [c [Hin He]]. apply selection_eq in He. subst c. auto 8.
+  Qed.
+
+  (** resume member 自体は required capability ではない。共通の先行検査が
+      成功した場合だけ再開条件を評価し、新規 play へは移行しない。 *)
+  Lemma resume_after_capabilities j s :
+    participation_of j = ResumePlay s ->
+    includes (versions ad) (version (choice j)) = true ->
+    includes (profiles ad) (profile (choice j)) = true ->
+    existsb (same_selection (choice j)) (combinations ad) = true ->
+    offers_view j = true ->
+    negotiate true j =
+      if forallb (enabled j) (required ad ++ client_required j) then
+        if limit_ok j then
+          if enabled j resume_cap && target_ok j then Welcome (Play s) else Refused ResumeUnavailable
+        else Refused UnsupportedLimit
+      else Refused UnsupportedCapability.
+  Proof.
+    intros Hmode Hv Hp Hchoice Hview. unfold negotiate, assign, caps_ok.
+    rewrite Hv, Hp, Hchoice, Hview, Hmode, andb_true_r.
+    destruct (forallb (enabled j) (required ad ++ client_required j)), (limit_ok j); reflexivity.
   Qed.
 
   Theorem welcome_capabilities structured j m :

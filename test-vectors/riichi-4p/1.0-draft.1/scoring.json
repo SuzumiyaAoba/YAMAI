@@ -7777,12 +7777,12 @@
           {
             "type": "tsumo",
             "actor": 3,
-            "pai": "6p"
+            "pai": "N"
           },
           {
             "type": "dahai",
             "actor": 3,
-            "pai": "6p",
+            "pai": "N",
             "tsumogiri": true
           },
           {
@@ -13887,7 +13887,7 @@
         "ippatsu": false,
         "first_turn": false,
         "last_tile": false,
-        "furiten": false,
+        "furiten": true,
         "pending_kan": null,
         "kan_counts": [
           0,
@@ -19349,6 +19349,153 @@
         "events": []
       },
       "rule_overrides": {},
+      "expected_error": "invalid_context"
+    },
+    {
+      "id": "N42_missed_riichi_wait",
+      "input": {
+        "hand": {
+          "concealed_tiles": [
+            "1m",
+            "2m",
+            "3m",
+            "1m",
+            "2m",
+            "3m",
+            "7p",
+            "8p",
+            "9p",
+            "4p",
+            "5p",
+            "2s",
+            "2s"
+          ],
+          "melds": []
+        },
+        "winning_tile": "6p",
+        "win_method": "ron",
+        "actor": 1,
+        "target": 0,
+        "type": "hora",
+        "dora_markers": [
+          "3m"
+        ],
+        "ura_dora_markers": [
+          "3m"
+        ]
+      },
+      "state": {
+        "bakaze": "E",
+        "kyoku": 1,
+        "oya": 0,
+        "wall_remaining": 40,
+        "rinshan": false,
+        "reach_accepted": true,
+        "honba": 0,
+        "kyotaku": 1,
+        "scores": [
+          25000,
+          24000,
+          25000,
+          25000
+        ],
+        "double_riichi": false,
+        "ippatsu": true,
+        "first_turn": false,
+        "last_tile": false,
+        "furiten": false,
+        "pending_kan": null,
+        "kan_counts": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "pre_state": {
+          "bakaze": "E",
+          "kyoku": 1,
+          "oya": 0,
+          "wall_remaining": 44,
+          "rinshan": false,
+          "reach_accepted": false,
+          "honba": 0,
+          "kyotaku": 0,
+          "scores": [
+            25000,
+            25000,
+            25000,
+            25000
+          ],
+          "double_riichi": false,
+          "ippatsu": false,
+          "first_turn": false,
+          "last_tile": false,
+          "pending_kan": null,
+          "kan_counts": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "events": [
+          {
+            "type": "tsumo",
+            "actor": 1,
+            "pai": "8p"
+          },
+          {
+            "type": "reach",
+            "actor": 1
+          },
+          {
+            "type": "dahai",
+            "actor": 1,
+            "pai": "8p",
+            "tsumogiri": true
+          },
+          {
+            "type": "reach_accepted",
+            "actor": 1
+          },
+          {
+            "type": "tsumo",
+            "actor": 2,
+            "pai": "4p"
+          },
+          {
+            "type": "dahai",
+            "actor": 2,
+            "pai": "4p",
+            "tsumogiri": true
+          },
+          {
+            "type": "tsumo",
+            "actor": 3,
+            "pai": "6p"
+          },
+          {
+            "type": "dahai",
+            "actor": 3,
+            "pai": "6p",
+            "tsumogiri": true
+          },
+          {
+            "type": "tsumo",
+            "actor": 0,
+            "pai": "6p"
+          },
+          {
+            "type": "dahai",
+            "actor": 0,
+            "pai": "6p",
+            "tsumogiri": true
+          }
+        ]
+      },
+      "rule_overrides": {
+        "kiriage_mangan": true
+      },
       "expected_error": "invalid_context"
     }
   ]
