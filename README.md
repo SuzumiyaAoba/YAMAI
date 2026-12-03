@@ -10,9 +10,20 @@ YAMAI（Yet Another Mahjong AI Interface）は、4人リーチ麻雀の対局ホ
 | 通信形式 | UTF-8 の JSON オブジェクトを JSON Lines または WebSocket のテキストメッセージで送信 |
 | モード | `play` / `spectate` / `replay` |
 
+## はじめに
+
+このリポジトリは **仕様書と検証用データ・モデル**を提供します。対局ホストや AI プレイヤーの実装そのものではありません。現在は draft 1 です。
+
+| やりたいこと | 読む順序 |
+|---|---|
+| 全体像を知る | [仕様案内](docs/README.md) → 下の通信例 |
+| AI・ホストを実装する | [最小交換例](docs/yamai-protocol.md#appendix-b-最小交換例) → [実装目的別の参照先](docs/README.md#実装目的別の参照先) → [成果物の仕様](docs/artifacts.md) |
+| データや実装を検証する | [検証ガイド](verification/README.md) → [適合35項目との対応](verification/README.md#適合35項目との対応) |
+| ブラウザーで読む | [HTML の生成手順](#検証と閲覧) |
+
 ## 最初の打牌を確かめる
 
-公式ベクトル V261 には、座席 0 の AI が自摸した `9s` を切るまでの通信が記録されています。リポジトリのルートで次を実行すると、AI が返す `action`、ホストが返す `ack`、河に打牌を反映する `dahai` の順に読めます。[付録 B の最小交換例](docs/yamai-protocol.md#appendix-b-最小交換例)
+公式ベクトル V261 には、座席 0 の AI が自摸した `9s` を切るまでの通信が記録されています。`jq` を用意し、リポジトリのルートで次を実行すると、AI が返す `action`、ホストが返す `ack`、河に打牌を反映する `dahai` の順に読めます。[付録 B の最小交換例](docs/yamai-protocol.md#appendix-b-最小交換例)
 
 ```sh
 jq -r '.V261_session_immutable_wire_ledger.positive.trace.messages[]

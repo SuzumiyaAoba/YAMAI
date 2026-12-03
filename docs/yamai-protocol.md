@@ -15,6 +15,20 @@ YAMAI は、4人リーチ麻雀の対局ホストと AI プレイヤーが、対
 
 最初の接続と打牌の全メッセージを読みたい場合は付録 B、実装の担当範囲から節を探す場合は仕様案内を参照する。[付録 B「最小交換例」](#appendix-b-最小交換例)・[実装目的別の参照先](README.md#実装目的別の参照先)
 
+## 本文の読み方
+
+本書は、次のまとまりに分けて参照できる。実装する機能の詳細は各節の要件に従う。
+
+| 読む目的 | 節 | 主な内容 |
+|---|---|---|
+| 共通の前提を理解する | [§1–2](#1-仕様の範囲と規約) | 要件語、データ表記、用語と責務 |
+| 接続と配送を実装する | [§3–6](#3-プロトコルモデル) | 状態モデル、transport、envelope、版・機能交渉 |
+| 対局と採点を実装する | [§7](#7-riichi-4p-profile) | ルール、牌、合法候補、イベント、局結果、採点 |
+| 行動と結果を処理する | [§8–10](#8-行動要求) | 要求、競合解決、ACK、期限、イベント順序 |
+| 公開範囲・異常系・復旧を実装する | [§11–13](#11-visibility-と-mode) | mode/view、エラーの優先順、再送、snapshot |
+| 拡張と適合性を確認する | [§14–20](#14-拡張) | 拡張、資源上限、成果物、適合試験、セキュリティ、識別子 |
+| 動作例から理解する | [付録 A](#appendix-a-セッション状態機械)・[付録 B](#appendix-b-最小交換例) | 状態機械と最小交換例 |
+
 ## 目次
 
 1. [仕様の範囲と規約](#1-仕様の範囲と規約)
@@ -281,6 +295,8 @@ transport は message の意味を変更してはならない（MUST NOT）。�
 | `seq` | 必須 | セッション内で1から単調に1増加する番号 |
 | `original_seq` | replay eventでは必須、それ以外は禁止 | replay元記録のhost message seq。replay sessionの振り直し前の番号 |
 
+### 識別子と交渉用文字列の制約
+
 ID は1～64文字の ASCII `[A-Za-z0-9._:-]` でなければならない（MUST）。復号した文字列全体を検査し、末尾の改行・空白やUnicode文字も許可してはならない（MUST NOT）。ID の内部構造を受信側が解釈してはならない（MUST NOT）。
 
 ID以外の交渉用文字列・配列にも、次の閉じた上限を適用する（MUST）。文字列長はJSON復号後のUnicode scalar value数で数え、UTF-8 byte数・UTF-16 code unit数・表示上の文字数で代用しない。ASCII限定のmemberでは文字数とbyte数が一致する。message全体には別途第4.1節のbyte上限を適用する。
@@ -298,7 +314,11 @@ ID以外の交渉用文字列・配列にも、次の閉じた上限を適用す
 | `welcome.capabilities` | 0～128要素、重複なしのASCII昇順 |
 | `resume.token` | 22～256文字、ASCII英数字および `.`、`_`、`~`、`-` のみ。乱数強度・期限・所有権は第13節 |
 
+### 送信履歴とバイト列の保存
+
 ホストは番号を付けた各メッセージの `seq` と元の UTF-8 JSON payload を session の ledger へ永続化してから transport へ渡す（MUST）。切断中の未送信 entry も保持する（MUST）。再送にはこのバイト列をそのまま使う。空白、member 順、escape 表記も一致させる（MUST）。JSONL の行末 CR/LF、WebSocket の frame header・mask・fragment 境界は比較対象から除く。
+
+### 受信番号の判定と欠落回復
 
 プレイヤーは**連続して完全に適用した最大番号**を `applied_seq` として保持し、その連続区間の検証済み payload を保存する（MUST）。次に期待する番号は `applied_seq + 1` である。第12節の優先順に従い、まず frame、JSON、方向・ID・envelope を検査してから、次表を適用する（MUST）。
 
@@ -673,7 +693,11 @@ IDの一意性は同一hostの運用・記録系列を範囲とし、新しいse
 
 `local_yaku` に未知の値があるクライアントは接続を拒否しなければならない（MUST）。合法手だけを選択するプレイヤーであっても、和了判断と期待値計算が変化するため、未知の値を無視してはならない（MUST NOT）。
 
+#### 持ち時間の範囲と補充
+
 `time_control.grace_ms` と `time_control.bank_ms` は0以上600,000以下の整数でなければならない（MUST）。`grace_ms` は全requestに共通する非課金の猶予であり、time bankを消費しない。単独requestのdeadlineは、第9.1節のrequest開始時刻に `grace_ms + timeout_ms + time_bank_ms` を加えた時刻である。decision groupの各requestについては、第8.1節で定義する `group_start` を各個別時計の開始時点とし、同じ式を `group_start` に加えた時刻を個別deadlineとする。`bank_scope == "kyoku"` では `start_kyoku` ごと、`bank_scope == "game"` では `start_game` ごとに bank を reset する。
+
+#### 点数の単位と整数範囲の保証
 
 `starting_points`、`extension.target_points`、`bankruptcy_threshold`、`riichi_stick_value`、`honba_ron_value`、`honba_tsumo_value_per_payer` および `chombo.penalty_points` は100の倍数でなければならない（MUST）。`noten_payment.total_points` は600の倍数、`noten_payment.unit` は100、`noten_payment.remainder` は `lowest_seat` でなければならない（MUST）。
 
@@ -688,7 +712,11 @@ Wは登録済み12役満と4種の倍化を全て合計した16倍役満の親�
 
 この条件を満たさないwelcome/start_gameのrulesはfatal `invalid_message` とする。Schemaの個別member上限だけでは上式の組合せ条件を保証しないため、意味検査も必須である。上限式と点数保存則の計算は、任意精度整数または範囲超過を検出する整数演算を使用し、浮動小数点の丸めや整数overflowで受理判定を変えてはならない（MUST NOT）。状態・採点に影響する拡張は、第14節に従って追加の移動点と和了点の上界を定め、core以上のDを用いて同じ整数範囲の保証を検査する（MUST）。
 
+#### 延長と同点順位
+
 `extension.mode == "none"` の場合、`max_extra_rounds` は0でなければならない（MUST）。`sudden_death` の場合、本節のnext決定手順に従い、規定最終局から親が流れたときに最高点がtarget未満なら、max_extra_roundsを上限として局を延長する。延長局数は `start_kyoku.extension_round` で表し、通常局は0、最初の延長局は1とし、`max_extra_rounds` を超えてはならない（MUST）。同点順位は常に `ranking_policy` で決定し、`end_game.rankings` はその結果と一致しなければならない（MUST）。
+
+#### 複数ロンと責任払いの配分
 
 `ron_policy == "head_bump"` では、候補のうち `(actor - target + 4) mod 4` が最小の和了者だけを採用する。`multiple` では全和了者を採用する。`double_only` では二家和まで採用し、三家和は `sanchaho` として流局にする。`double_only` では `abortive_draws` に `sanchaho` を含め、それ以外では含めてはならない（MUST）。
 
@@ -696,9 +724,23 @@ Wは登録済み12役満と4種の倍化を全て合計した16倍役満の親�
 
 `pao.yakus` は責任払いの対象役を列挙する。公開済みの副露・暗槓の履歴により責任seatが決まった時点で、ホストはpao eventを記録する（MUST）。責任払いは第7.6.7.3節に従い、対象役満の基本点成分だけを移す。複合した対象外の役満まで責任seatへ移してはならない（MUST NOT）。ronのsplit/liable_all、tsumoのnormal/liable_all、本場の100点単位配分も同節の式に従う。供託はseat間の支払いへ追加せず、供託残高から和了者へ付与する。複数winはそれぞれ独立に展開してからdeltasを合算する（MUST）。
 
-`noten_payment.total_points` は通常流局で授受する総点数である。聴牌者数を `t` とし、`total_points` は600の倍数でなければならない（MUST）。`0 < t < 4` の場合、各seatの純差額は、`t==1` なら聴牌者 `+total_points`・各不聴者 `-total_points/3`、`t==2` なら各聴牌者 `+total_points/2`・各不聴者 `-total_points/2`、`t==3` なら各聴牌者 `+total_points/3`・不聴者 `-total_points` とする。`t==0` または `t==4` の場合は全seatの差額を0とする。配分はseat単位の純差額で表し、個別seat間の支払明細を要求してはならない（MUST）。
+#### 通常流局と chombo の配分
+
+`noten_payment.total_points` は通常流局で授受する総点数である。聴牌者数を `t` とし、`total_points` は600の倍数でなければならない（MUST）。各 seat の純差額は次のとおりとする。
+
+| 聴牌者数 `t` | 各聴牌者の差額 | 各不聴者の差額 |
+|---|---|---|
+| 0 | — | 0 |
+| 1 | `+total_points` | `-total_points/3` |
+| 2 | `+total_points/2` | `-total_points/2` |
+| 3 | `+total_points/3` | `-total_points` |
+| 4 | 0 | — |
+
+配分は seat 単位の純差額で表し、個別 seat 間の支払明細を要求してはならない（MUST）。
 
 `chombo.penalty_points` はchomboで移動する総点数であり、distribution=equal_other_playersならoffenderから他の3seatへ100点単位で等分し、余りをoffender以外の最小seatへ加算する。正の支払いだけをresult.penalty.paymentsへ記録し、総額0なら空配列とする。各seatのdeltasは、そのseatの受取総額から支払総額を引いた値とし、全seatの合計は0とする（MUST）。詳細は第7.6.8.2節に従う。
+
+#### 次局・連荘・終局の決定順
 
 新規gameは東1局、oya=0、honba=0、kyotaku=0、extension_round=0、全seatのscore=`starting_points` で開始する。局終了後、ホストは次の順にnextを決め、最初に該当した終了条件を採用する（MUST）。
 
@@ -715,6 +757,8 @@ Wは登録済み12役満と4種の倍化を全て合計した16倍役満の親�
 `tonpu` の規定最終局は東4局、`tonnan` は南4局である。規定最終局の連荘はextension_round=0のままとし、そこから親が流れて初めてextension_round=1となる。通常流局・途中流局では本場を1増やす。和了時はrenchanなら1増やし、rotateなら0とする。penaltyの本場は上記の例外に従う。
 
 renchanはbakaze、kyoku、oyaを維持する。rotateはoyaを `(oya+1) mod 4`、kyokuを1増加し、4局の次はkyoku=1としてbakazeをE→S→W→N→Eの順に進める。延長で場風が一周してもextension_roundを0へ戻さない（MUST NOT）。終了時のnextは `{type:"end_game",kyotaku:N}` とし、継続時はtype、bakaze、kyoku、oya、honba、kyotaku、extension_roundの全てを次局の値で明示する（MUST）。
+
+#### 流局の成立条件と優先順
 
 `abortive_draws` のreasonは次の条件で成立する。conditionを満たしても一覧に含まれないreasonを宣言してはならない（MUST NOT）。
 
@@ -1848,6 +1892,8 @@ mode を途中で変更してはならない（MUST NOT）。完全情報 replay
 
 ## 12. エラー
 
+### エラーメッセージの形式
+
 版交渉前に送信するerrorは `kind`、`code`、`severity` および `message` を持ち、`yamai`、`session_id`、`game_id` および `seq` を持ってはならない（MUST NOT）。`welcome` 完了後にホストが送信するerrorは、第5節の共通envelopeに従わなければならない（MUST）。
 
 プレイヤーが送信する error は `seq` を持ってはならず（MUST NOT）、版交渉後は `yamai`、`session_id` および `game_id` を持たなければならない（MUST）。host message に関連する error は `caused_by_seq`、request に関連する error は `request_id` を含むべきである（SHOULD）。
@@ -1866,7 +1912,7 @@ mode を途中で変更してはならない（MUST NOT）。完全情報 replay
 }
 ```
 
-安定 error code:
+### エラーコード一覧
 
 | code | severity | 説明 |
 |---|---|---|
@@ -1889,15 +1935,21 @@ mode を途中で変更してはならない（MUST NOT）。完全情報 replay
 | `resource_limit` | fatal | 資源上限の超過、または新規 play の座席を割当不能 |
 | `internal_error` | fatal | 送信元 endpoint の内部エラー |
 
+### 重大度と接続終了
+
 `severity == "recoverable"` の error は、関連する不正 message を状態へ適用せず、session を継続できることを表す。`severity == "fatal"` の error を送信した endpoint は、当該 error の送信完了後に新しい application message を送信してはならず（MUST NOT）、transport を終了しなければならない（MUST）。
 
 第1～5層の検査を全て通過した新しいHost→Playerのfatal errorは、seqが連続していなくても終了通知として受理する（MUST）。欠番によりresume_unavailable等の終了理由を失わせないための例外であり、sequence_gapを返さず、理由を診断として保持してsessionを終了する。欠けたgame状態、request、時計、ledgerの連続適用位置を補完・変更せず、applied_seqも進めない（MUST NOT）。同一seqの比較と置換済み範囲の無視は第4層を優先し、direction・session/game ID・Schema違反をこの例外で許可してはならない。連続seqのfatal errorは通常のledger entryとして適用して終了する。受信後はbuffer済みmessageも適用せず、同じsessionのresumeを行わない。
 
 fatalを確定したendpointは以後の入力適用を直ちに停止し、送信可能な場合だけerrorを通知する。errorの送信完了を無期限に待って切断を遅らせてはならない（MUST NOT）。transportが既に壊れている場合やWebSocket自体の失敗処理では、第4.3節と第15節の終了条件を優先する。errorの不達はfatal sessionやtokenを復活させる理由にならない。
 
+### 回復可能な action 違反の限定条件
+
 `invalid_message` は、プレイヤーからホストへの `action` が第8.2節の必須member `yamai`、`kind`、`session_id`、`game_id` および既知のrequest_idを正しい型で持ち、`action_id` またはその他のaction固有memberだけがSchema違反である場合に限りrecoverableとする。既知の解決済みrequestへのwell-formedなactionはSchema違反ではなく、第9.2節の冪等性・conflict・後着規則で処理しなければならない（MUST）。それ以外のHost → Player message、交渉message、ID不一致または状態変更messageのSchema違反はfatalとする（MUST）。
 
 Host→Player専用のenvelope memberである `seq` または `original_seq` をplayer actionに付けた場合は、第3層のfatal invalid_messageとする（MUST）。値がnullであっても存在自体を違反とし、既知のrequest_idや終局後のactionを理由にrecoverableまたは無応答の例外へ変えてはならない（MUST NOT）。
+
+### 検証の優先順
 
 一つの受信messageに複数の不備がある場合、各受信endpointは次の検証優先順で最初の一つだけをerror codeへ写像しなければならない（MUST）。交渉messageの選択値は第6.4節の順に検査する。host messageのseq検査はPlayerが行い、seqのないPlayer messageへ適用しない。後段の検証を行って副作用を発生させてはならない（MUST NOT）。
 
@@ -1912,6 +1964,8 @@ Host→Player専用のenvelope memberである `seq` または `original_seq` �
 | 7 | session/game phase、`original_seq`、caused_by_seq、request/group前提 | `invalid_message`、fatal |
 | 8 | request_id/action_idの対応、期限、冪等性および優先順位 | `invalid_action`/`request_conflict`、recoverable |
 
+#### 欠番より先に検査する条件
+
 第5層のmode制約はseq欠落より先に検査する。spectate/replayへのrequest・ACKは、そのpayloadが単独のSchemaに適合していてもfatal invalid_messageとし、未来seqを理由にsequence_gapへ読み替えてはならない（MUST NOT）。保持済みseqの同一byte再送・内容衝突と置換済み範囲の扱いは第4層を先に適用する。
 
 spectate/replay sessionからのactionも、第5層でfatal invalid_messageとして拒否する（MUST）。request IDの既知・未知、action_idの不備、終局後の入力であることを理由に、recoverable invalid_action/invalid_messageまたは無応答へ変更してはならない（MUST NOT）。同じtransport上の終了済みsessionへの後着actionを無視する例外は、元のsessionもplayである場合だけ適用する。現在のsessionが観戦であっても、終了済みplayの正しい後着actionにはその例外を適用できる。
@@ -1922,15 +1976,21 @@ playの `request.seat` は `welcome.seat` と一致することを同じ第5層�
 
 反応requestの `decision_group_deadline_ms >= rules.time_control.grace_ms + timeout_ms + time_bank_ms` も、既知のrulesと当該requestだけで判定できる第5層の条件である。猶予時間を省いた比較で済ませず、未来seqでも違反をfatal invalid_messageとして欠番より先に拒否する（MUST）。他memberの未受信requestは推測せず、各受信者はまず自分の個別期限が共通期限内に収まることを検査する。
 
+#### Frame・JSON・action のエラー判定
+
 非対応のWebSocket binary messageは `unsupported_frame`、JSONLの先頭byteや改行境界の違反は `invalid_frame` とする。WebSocketの長さ0のtext messageはframeとして有効だがJSON textではないため、`invalid_json` とする。空白だけのtext messageも同じである。frame検査を通過したpayloadの不正UTF-8またはBOMは `invalid_json` とする。ただしWebSocket層の不正UTF-8は第4.3節の接続失敗処理を優先する。例えばBOMで始まるJSONL行は先頭byteが `{` ではないため、第1層で `invalid_frame` となる。
 
 action固有memberのSchema違反には上記の限定的なrecoverable `invalid_message` を適用する。構文・Schema・envelopeが正しく、第8層だけで不備を検出したplayer `action` は第8.5・9.2節の `invalid_action` または `request_conflict` とする。未知requestへのactionも第8.5節に従い、推測でrequestを補わない。それ以外は上表のcode/severityに従い、session/game ID、directionまたは必須memberを推測で補ってはならない。hostは同一受信messageに対してrecoverable errorを二つ以上返してはならず、errorを返しただけで元requestを終端化してはならない（MUST NOT）。
+
+### 診断 member と送信方向
 
 `message` は1～4,096文字の診断専用文字列とし、プログラム分岐には `code` を使用しなければならない（MUST）。文字数は第5節と同じ方法で数える。秘密情報、手牌、token または stack trace を `message` に含めてはならない（MUST NOT）。
 
 交渉前のerrorはfatalだけを許可し、request/actionやseqの競合を報告しない。交渉後の`invalid_action`、`request_conflict`、`resume_unavailable`はHost→Player、`sequence_gap`、`sequence_conflict`、`unsupported_rules`はPlayer→Hostとする。invalid_frame、invalid_json、unsupported_frame、invalid_message、resource_limit、internal_errorは状況に従ってどちらも送れる（MUST）。方向別のSchemaで検査し、Playerから送るinvalid_messageは常にfatalとする。未知のerror codeはinvalid_messageとして拒否する。
 
 `sequence_gap` には正の `expected_seq` と、それより大きい `received_seq` を必須とし、これら二つのmemberを他のerrorへ含めてはならない（MUST NOT）。`request_id` はrequestに関連する任意のerrorで使用できる診断memberであり、`request_conflict` 専用ではない。`action_id` は `invalid_action`、`invalid_message`、`request_conflict` に限り、診断対象のaction IDがIDのSchemaに適合する場合に含めてよい（MAY）。欠落または不正なaction IDを推測・補正して含めてはならず、これら以外のcodeに `action_id` を含めてはならない（MUST NOT）。`request_conflict` には `request_id` と `action_id` を必須とし、明示選択の終端状態を既に確定している場合だけ、その `accepted`、`passed` または `superseded` を `original_status` に入れる（MUST）。自動選択・取消し後の後着には conflict ではなく §9.2 の `stale` を用いる。`original_status` を他のerrorへ含めてはならない（MUST NOT）。
+
+### 原子的な拒否と判定例
 
 applicationの検査は、frame/JSON、envelopeの型と現在のversion/session/game ID、保持済みseqのbyte同一性、方向別Schema、seqの連続性、現在状態の意味検査の順とする（MUST）。欠落中の未来messageへ現在状態の遷移を先に適用しない。不正messageの一部を適用してからerrorを返してはならない（MUST NOT）。errorのenvelopeには確立済みsessionのIDを使い、不正入力のIDを反射しない。
 
@@ -1939,6 +1999,8 @@ applicationの検査は、frame/JSON、envelopeの型と現在のversion/session
 このbyte比較とsnapshot置換済み範囲の無視は、有効なHost→Playerのapplication kindとenvelopeを前提とする。例えばホストから `kind:"action"` が届いた場合、番号が保持済みまたは置換済みでも、先にdirection/kind違反のfatal `invalid_message` とする（MUST）。未知のkindやkindの型不正を古いseqを理由に無視してはならない（MUST NOT）。
 
 同一 transport で次の session へ進む際も、終了済みの play session 宛ての後着 action には第9.2節を適用する（MUST）。未知の session ID や壊れた message は各検証層で拒否する。
+
+### Fatal 終了と通常の通信断の区別
 
 fatalなprotocol違反を確定したsessionは復旧対象から外し、tokenを失効させる。fatal errorの後に同じ接続の受信バッファへ残っているapplication messageを適用しない。通常の通信断による未完frameは別扱いで、部分frameを破棄して再開可能なsessionを保持する。EOF時のinvalid_frameという診断だけを、完全な不正messageを受信した証拠にしてはならない（MUST NOT）。fatalを和了やchomboへ変換せず、稼働しているhostの既存requestの時計・内部解決は継続する。確立済みplay seatの以後の判断も、第8.1.2節のDETACHED方式で継続する。
 
@@ -1960,11 +2022,17 @@ expires_in_msは正の期間であり、ホストの単調時計で確定した�
 
 ### 13.2 履歴の再送による再開
 
+#### 再送範囲の確定と再切断
+
 再開時は、期限処理と既に閉じたgroupの解決を行ってから、その時点の最大seqをwelcomeの必須 `replay_through_seq` に固定する（MUST）。値は0以上で、last_seqがこれを超える要求は `resume_unavailable` とする。replay_from_seqはlast_seq+1である。両値で空であることも表現できる（from=through+1）。新規sessionのwelcomeには両memberを含めない。
 
 再送中に再び切断されても、同じsessionのledgerの最大seqは巻き戻らない。次のwelcomeのthroughは、適用済みseq、それ以前のwelcomeで通知済みのthrough、有効な `sequence_gap` の原因として受信済みのseqのすべて以上でなければならない（MUST）。fromは引き続き完全に適用した位置の次とする。例えばthrough=8のうち4まで適用して切断した場合、次のfromは5であり、throughは8以上になる。クライアントはこの条件に反するwelcomeを、復旧位置を更新する前にfatal `invalid_message` として拒否する。
 
+#### 再送終端の点数の照合
+
 再開welcomeの `scores` は、throughのledger prefixを適用した時点の4席の点数とする（MUST）。through=0なら開始点、既に終局が確定していれば最終点である。同じthroughについて異なる点数を通知してはならない。既知の点数はwelcome受理時に、未適用のthroughは再送がそこに到達した時に照合する（MUST）。そのthroughをちょうど置き換えるsnapshotの点数も照合し、不一致はfatal `invalid_message` とする。再送途中に次のwelcomeを受けても、後で再構成できる以前のthroughの点数は照合対象に含める。局内snapshotの最後のeventがそのthrough以前なら、そこからsnapshotまで点数変更eventを挟めないため、両者の点数を照合する。throughより後まで飛ぶsnapshotでは、その間に精算があり得るため、復元できない途中時点の点数との一致を要求しない。いずれの場合も、welcomeだけで対局状態の点数を書き換えない。
+
+#### 元の履歴の配送と transport の互換性
 
 履歴を再送する場合はfromからthroughまでの全messageを元のseqとbyte内容で送信し、その後で初めてthroughより新しいmessageへ進む（MUST）。再送範囲を実行中に伸ばしてはならない（MUST NOT）。範囲送信中もhost内部の時計と対局処理を継続し、新しい結果を順序付き履歴へ追記する。再送できない範囲があれば、交渉済みsnapshotでthrough以上を置換するか、fatal resume_unavailableとする。
 
@@ -1972,11 +2040,17 @@ expires_in_msは正の期間であり、ホストの単調時計で確定した�
 
 この全messageには、過去の回復で作成したsnapshotと、終局前に受け付けてend_game後へ記録した後着stale通知も含む。連続した履歴中のsnapshotは第13.3節に従ってその時点のprefixへ適用し、replay_through_seqまでの再送を継続する。古いsnapshotの置換範囲やremaining_msを今回の再開時刻へ書き換えてはならない（MUST NOT）。
 
+#### 行動の再開と元の時計の維持
+
 playerはthroughまでの適用、または代替snapshotの適用が完了してから、なおOPENである自分のrequestにactionを送る（MUST）。これにより履歴中で既にdefaultedとなったrequestを再回答しない。切断前の状態・pending requestを失ったplayerは、保存していたlast_seqだけで再開してはならず、last_seq=0からの再送またはsnapshotで復元する。
 
 transport切断はrequestの時計を停止しない。期限前に選択済みなら選択を維持し、未選択のまま期限に達した場合だけdefaultを固定して解決する（MUST）。元requestの再送はそのままの再提示であり、期限・ID・候補・groupを更新しない。snapshotでは第13.3節のremaining_msとselectionにより同じ状態を復元する。再送でG、T、Bを再付与してはならない（MUST NOT）。
 
+#### 終了済み session の復旧
+
 tokenの有効期間内で保持されている終了済みsessionも、欠落したend_gameやその後に記録済みの保留stale通知を届ける目的で再開できる。履歴再送またはended snapshotの後はSESSION_ENDEDへ戻り、新しいgame event/requestを生成しない。第9.2節の保留通知に加え、この回復messageを通常のend_game後の制約の例外とする。再開成功時は旧transportから当該sessionへの入力権限を失効させ、同じsessionで二つの接続から同時にactionを受理してはならない（MUST NOT）。
+
+#### 切断中の確定処理と再送時の識別子
 
 期限切れのdefault処理はresume handshakeの前後にかかわらずhost単調時計で一度だけ行う。切断中にgroupのlinearizationが完了した場合、全ackと採用eventを同じtransactionでledgerへ確定し、resume replayまたはsnapshot stateへ反映する。切断中にrequestが未解決のままなら、再送でdeadlineをリセットせず、snapshotの `pending_requests` に元の残り時間とgroup descriptorを記録する。
 

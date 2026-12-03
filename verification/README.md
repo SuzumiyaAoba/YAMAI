@@ -2,7 +2,21 @@
 
 同梱の成果物を検査する場合は次のコマンドから始める。自作のホストやプレイヤーを評価する場合は「適合35項目との対応」で目的の行を選ぶ。各行に仕様の節、テストデータの番号、確認する振る舞いを示した。対象は Protocol Version と `riichi-4p` revision がともに `1.0-draft.1` の組である。[適合35項目との対応](#適合35項目との対応)・[release manifest](../release-manifest.json)
 
+## 目的別の入口
+
+| 目的 | 参照先 | 確認できること |
+|---|---|---|
+| 同梱データの整合を調べる | [実行方法](#実行方法) | 版・hash・Schema・公式例の整合 |
+| 数学的な証明を確認する | [Rocq による証明](#rocq-による証明) | 定理と公式例の照合、その前提と範囲 |
+| 有限状態を探索する | [Quint モデル](quint/README.md) | 有限境界内の安全性・到達性・時間的性質 |
+| 自作のホストやプレイヤーを試す | [適合35項目との対応](#適合35項目との対応) | 対象機能のケースと期待する振る舞い |
+| 復旧の検査記録を作る | [復旧時の記録と局結果](#復旧時の記録と局結果) | 元の時計・履歴・要求 ID の記録方法 |
+
+**同梱データや形式モデルの検査成功だけでは、対象実装の適合性は確認できない。** 実装の入出力と状態を公式データに照らして検査し、完全適合の表明には [仕様書 §17](../docs/yamai-protocol.md#17-適合性) を満たす必要がある。
+
 ## 実行方法
+
+### Nix で公式データと証明を検査する
 
 リポジトリのルートで、公式データと Rocq の証明を次のコマンドで検査する。Nix の system 名は環境に合わせる（例は Apple Silicon macOS）。
 
@@ -13,13 +27,23 @@ nix build path:.#checks.aarch64-darwin.official-data \
 
 `official-data.log` には、21 個の JSON Schema による構造検査の件数と、7 個の入力から再計算した profile hash が残る。検査対象は manifest・registry の版と索引、本文の JSON 例、公式ベクトルの交渉・方向別メッセージ・要求、session の ledger と配送バイト列の対応、採点データの構造である。`types.log` には補助ツールの TypeScript 型検査、`tests.log` には文書生成とデータ検査のテスト結果が残る。[配布物と hash の内訳](../docs/artifacts.md)
 
-Nix を使わずに公式データを検査する場合は Node.js 22.18 以降を用意する。6 つの Quint モデルを含めて検査する場合は `nix flake check path:. --no-update-lock-file` を実行する。[Quint の検査対象と有限境界](quint/README.md)
+### Node.js で公式データを検査する
+
+Nix を使わずに公式データを検査する場合は Node.js 22.18 以降と npm を用意し、リポジトリのルートで実行する。この手順では Rocq・Quint の検査は実行しない。
 
 ```sh
 npm ci --prefix verification/schema
 npm run typecheck --prefix verification/schema
 node verification/schema/check.mts
 ```
+
+### Quint を含む全検査を実行する
+
+```sh
+nix flake check path:. --no-update-lock-file
+```
+
+6 つの Quint モデルも検査する。個別モデルの実行方法と検査の前提は [Quint の検査対象と有限境界](quint/README.md) を参照する。
 
 ## Rocq による証明
 
@@ -40,11 +64,17 @@ node verification/schema/check.mts
 | §15.1 | 4 種の予算についてちょうど上限まで受理し、超過分を加算する前に session を閉じる | [exact_limits、overflow_is_atomic](rocq/Budgets.v) |
 | §7.4–7.6、付録 A | リーチ成立、席間支払い、複数和了の供託配分と流局繰越を経ても、4 席の点数と供託額の和は開始時の総額に等しい。終局後の対局状態は凍結される | [settlement_conserves、points_and_sticks_conserved、ended_frozen](rocq/Game.v) |
 
-**仕様との照合。** 検査時に公式の `request_lifecycle` 正例（現版は V35〜V50 の 16 件）から入力時刻・候補 ID・方針・期待値を読み、Rocq の関数を評価する。単独要求では選択 ID・選択元・経過時間・残り bank、3 席の反応ではさらに各終端 ACK の status と採用結果を照合する。例えば V35 と V36 は同じ 3 ms の期限に対する 2,999 µs と 3,000 µs の入力、V42 は原因席が 2 の場合の頭ハネを区別する。[照合コード](rocq/RequestVectors.v)・[公式ベクトル](../test-vectors/protocol/1.0-draft.1/vectors.json)
+### 要求処理と公式例の照合
 
-**前提と範囲。** 配送の証明で扱う状態は、検査済みメッセージから決定的に更新できる、その session の確定済みの投影である。ホストが正準履歴から checkpoint を生成し、再送に必要な区間を保持する。選択・時計は発行完了を共通起点とし、host が入力と timer を直列に処理する。進行の定理の前提は、期限後の timer の実行、または固定した再送区間の配送である。時刻・seq・トレース長に探索用の上限は置かない。
+検査時に公式の `request_lifecycle` 正例（現版は V35〜V50 の 16 件）から入力時刻・候補 ID・方針・期待値を読み、Rocq の関数を評価する。単独要求では選択 ID・選択元・経過時間・残り bank、3 席の反応ではさらに各終端 ACK の status と採用結果を照合する。例えば V35 と V36 は同じ 3 ms の期限に対する 2,999 µs と 3,000 µs の入力、V42 は原因席が 2 の場合の頭ハネを区別する。[照合コード](rocq/RequestVectors.v)・[公式ベクトル](../test-vectors/protocol/1.0-draft.1/vectors.json)
 
-**採点の照合。** 採点正例 80 件では、共通ルールに各例の上書きを適用する。和了では手牌・和了牌・与えられた局面から全分解を調べ、採用席、役・bonus の ID と値、符・翻、基本点、和了点を期待値と比較する。通常流局では各席の手牌から聴牌を判定する。全例で、各席の元の点数に差額を加えた結果と、供託込みの総点数保存を照合する。[採点の投影](rocq/ScoringVectors.v)・[公式採点データ](../test-vectors/riichi-4p/1.0-draft.1/scoring.json)
+### 証明の前提と範囲
+
+配送の証明で扱う状態は、検査済みメッセージから決定的に更新できる、その session の確定済みの投影である。ホストが正準履歴から checkpoint を生成し、再送に必要な区間を保持する。選択・時計は発行完了を共通起点とし、host が入力と timer を直列に処理する。進行の定理の前提は、期限後の timer の実行、または固定した再送区間の配送である。時刻・seq・トレース長に探索用の上限は置かない。
+
+### 採点の照合と実装試験に残る範囲
+
+採点正例 80 件では、共通ルールに各例の上書きを適用する。和了では手牌・和了牌・与えられた局面から全分解を調べ、採用席、役・bonus の ID と値、符・翻、基本点、和了点を期待値と比較する。通常流局では各席の手牌から聴牌を判定する。全例で、各席の元の点数に差額を加えた結果と、供託込みの総点数保存を照合する。[採点の投影](rocq/ScoringVectors.v)・[公式採点データ](../test-vectors/riichi-4p/1.0-draft.1/scoring.json)
 
 Rocq は和了入力の待ちと捨て牌も照合する。N06 の申告済みフリテンと N42 のリーチ後の見逃しではロンを拒否し、正例 `timing_riichi_rinshan_cancels_ippatsu` のフリテン中の嶺上ツモは許可する。局面に至るイベント履歴の完全な再生、本場・責任払いを含む個々の支払い、および採点負例 42 件の拒否理由は、実装側の適合試験で確認する。試験23は、手牌・ルール・イベントから精算まで再計算する独立の採点系を求める。[仕様書 §17](../docs/yamai-protocol.md#17-適合性)
 
@@ -133,11 +163,19 @@ V409〜V410 は嶺上の手番、またはそこから連続槓を宣言した�
 
 ## 復旧時の記録と局結果
 
-resumeのcaptureでは、元のrequest発行・選択と、同じledgerを再配送した時刻を区別する。過去のaccepted/defaulted ACKや診断を再送するために、新しい接続で元のactionを再入力してはならない。OPEN requestへ再開後に入力する場合も元の時計を使い、再配送でG/T/Bを付与し直さない。交渉順序とreplay範囲の完了前に送られたactionも別途検査する。
+ここでいう capture は検査用の通信記録を指す。wire に送るメッセージと、検査のために添える注釈を区別する。
 
-再開後の新しい入力・終端処理の時計を照合するcaptureでは、ホストが保持した元の状態を `context.resume_state.request_states` に記録する。request IDをキーとし、値は元の `issued_at_ms` と `selection`（OPENならnull、固定済みなら `action_id`・`source`・`elapsed_ms`・`time_bank_ms`）を持つ。sourceはuserまたはdefaultであり、wireへ追加するmemberではない。この注釈を使用する場合、元の発行時刻、resume checkpointの `context.now_ms` とcaptureの `at_ms` は同じ単調時計を使い、checkpointはjoinとwelcomeの間に置く。
+### 元の時計と再配送時刻を分ける
+
+resume の capture では、元のrequest発行・選択と、同じledgerを再配送した時刻を区別する。過去のaccepted/defaulted ACKや診断を再送するために、新しい接続で元のactionを再入力してはならない。OPEN requestへ再開後に入力する場合も元の時計を使い、再配送でG/T/Bを付与し直さない。交渉順序とreplay範囲の完了前に送られたactionも別途検査する。
+
+### 再開時点の要求状態を記録する
+
+再開後の新しい入力・終端処理の時計を照合する capture では、ホストが保持した元の状態を `context.resume_state.request_states` に記録する。request IDをキーとし、値は元の `issued_at_ms` と `selection`（OPENならnull、固定済みなら `action_id`・`source`・`elapsed_ms`・`time_bank_ms`）を持つ。sourceはuserまたはdefaultであり、wireへ追加するmemberではない。この注釈を使用する場合、元の発行時刻、resume checkpointの `context.now_ms` とcaptureの `at_ms` は同じ単調時計を使い、checkpointはjoinとwelcomeの間に置く。
 
 過去のledgerを再送するだけなら、この元入力の注釈は不要である。過去のOPEN snapshotがcheckpoint時点の固定済み選択より前である場合も、元の履歴をそのまま検査する。新しいsnapshotについてはcheckpoint以後・capture以前という範囲を照合し、配送時刻そのものをsnapshot固定時刻と推測しない。元時計を必要とする新しい処理に十分な証拠がないcaptureは不合格とし、再配送を新しい発行として補わない。これは検査用captureの条件であり、注釈がないことだけを理由にwireの相手へerrorを送る要件ではない。
+
+### 適用済み履歴と再送終端を確認する
 
 `join.resume.last_seq` が正の場合、`ledger` に収録した適用済みprefixを元のwelcomeの下で復元し、そこから新しいwelcomeを検査する。例えばlast_seq=5で自身の終端ACKまで届いていれば、1〜5はledgerに残し、新transportの `messages` には6からの結果eventを記録する。これによりACKと結果のtransaction、既存requestと時計も検査できる。prefixを収録せずに回復を示す場合は、欠落全体を覆う有効なsnapshotで状態を復元できる。正常に完結するcaptureでは、通知した再送終端までの適用または置換を確認する。途中切断までの観測はreceiver traceで扱い、fatal終了時には未配送のsuffixを要求しない。
 
